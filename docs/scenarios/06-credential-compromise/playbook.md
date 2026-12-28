@@ -13,7 +13,7 @@ T0 = first malicious activity, in UTC. Advanced Hunting holds 30 days of native 
    - If not: take T0 from the earliest related alert or process event and mark it as an estimate.
    - If the alert has no device (a cloud sign-in alert): go to step 3, then step 9.
 
-2. **Check the device for lsass access or a dump.** Run the lsass access query, the credential sweep and the lolbin sweep (it covers comsvcs `MiniDump`).
+2. **Check the device for lsass access or a dump.** Run the lsass access query, the credential sweep and the lolbin sweep (it covers comsvcs `MiniDump`). Browser secrets are a separate check: see the [infostealer guide](../../reference/malware-infostealers.md).
    - Rule: any process opening `lsass.exe` that is not a verified security product, any lsass dump command or tool, an lsass dump file, any credential-tool keyword (for example Mimikatz or `sekurlsa::`) in a command line on the device, or any `reg save` of SAM, SYSTEM or SECURITY = go to step 4 now and escalate. A verified security product runs from the vendor's install folder and shows the vendor as `Signer`, with `IsTrusted` true, in `DeviceFileCertificateInfo`.
    - Expect: no hits, or every lsass opener is a verified security product.
    - If not: go to step 4. Don't finish triage first.

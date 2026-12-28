@@ -85,7 +85,7 @@ If you don't hold the rights for a step here, request it from the customer's IT 
     - Expect: no shells or recon commands, no reverse shell, no Cobalt Strike default named pipe.
     - If any: escalate (shells or recon commands started by the beaconing process, a reverse shell, or a Cobalt Strike default named pipe). List every account exposed on the device with step 8 of the [credential compromise playbook](../06-credential-compromise/playbook.md) and give the list to the IR lead, who decides on session revocation and password resets (06 playbook steps 13 to 18).
 
-13. **Check for a beacon inside a signed program.** Only if the beaconing process is signed (a vendor app or a Windows binary): check `DeviceImageLoadEvents` for that process on this device since T0, and the device's alerts for process injection.
+13. **Check for a beacon inside a signed program.** Only if the beaconing process is signed (a vendor app or a Windows binary): check `DeviceImageLoadEvents` for that process on this device since T0, and the device's alerts for process injection. The [loader guide](../../reference/malware-loaders.md) has hunts for DLL sideloading and for system processes that run with no arguments.
     - Expect: every DLL it loaded is signed by the vendor or Microsoft (`DeviceFileCertificateInfo`), and no injection alert.
     - If not: escalate (a beacon inside a signed or Microsoft process). Record the DLL path and SHA1, and collect it as in step 10.
 
