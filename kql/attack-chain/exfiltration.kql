@@ -1,0 +1,132 @@
+// Attack chain, Exfiltration — data collected in archives, then sent or copied off the device
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: T1560.001, T1074.001, T1048, T1567.002, T1052.001
+// Stage labels are a guide for the analyst, not proof of cause
+// Adds: archives, tools, connections and USB copies in one time order, so an archive followed by a transfer is easy to see. Archives with a
+// web origin or written by a browser are left out, because they arrived rather than left
+// For detail use exfiltration/archive-staging.kql, exfil-tools-and-cli.kql (cloud command lines), exfil-services-and-webhooks.kql
+// (webhooks, paste, tunnels), usb-removable-media.kql (each file) and network/lots-exfiltration-via-cloud.kql
+// Needs: DeviceProcessEvents, DeviceFileEvents, DeviceNetworkEvents, DeviceEvents (Defender for Endpoint)
+// A connection row does not show that data left: it can be a download (check the stage and command line), and the tables hold no byte
+// counts. Confirm the volume with exfiltration/firewall-large-outbound-transfer.kql
+// Connections: one row per image path, account, destination and port, at its first event. USB: one row per process and drive, at its first write
+// User hides SYSTEM and service activity, such as a transfer run by a scheduled task
+// SyncClients paths (OneDrive, Office, Dropbox, Defender) are skipped for storage services only; this hides a user who syncs company files
+// A PowerShell POST or -Body can be an API call or a C2 check-in as well as an upload
+// Benign causes: backups, log collection, administrators who move files, installers that unpack to Temp, apps that use cloud storage
+// Cannot show: uploads in a browser to storage services (file-drop sites are kept), mail, copies to file shares, traffic inside a
+// C2 channel, drives mounted before MountLookback, a drive letter reused by another drive (its files count as USB)
+// VERIFY: ActionType FileRenamed is not listed on Microsoft Learn; check with
+//   DeviceFileEvents | where Timestamp > ago(1d) | summarize count() by ActionType
+// VERIFY: ActionTypes ConnectionFailed and ConnectionFound are not listed on Microsoft Learn; check with
+//   DeviceNetworkEvents | where Timestamp > ago(1d) | summarize count() by ActionType
+// VERIFY: UsbDriveMounted and its DriveLetter key are on Learn, but the ProductName and SerialNumber keys are not confirmed for it
+//   DeviceEvents | where Timestamp > ago(30d) | where ActionType == "UsbDriveMounted" | take 5 | project AdditionalFields
+// VERIFY: the USB rows assume FolderPath and command lines show the drive letter (E:\...); test with a known drive
+// Ref: docs/reference/attack-chain-walkthrough.md
+
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
+let Device = "HOSTNAME";
+// OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
+let User = "USERNAME";
+let Before = 4h;
+let After = 24h;
+// How far before the window to look for the mount that gave a drive its letter
+let MountLookback = 7d;
+let Staging = dynamic(["\\Temp\\", "\\Users\\Public\\", "\\ProgramData\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
+let Browsers = dynamic(["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "iexplore.exe", "msedgewebview2.exe"]);
+let ArchiveTools = dynamic(["7z.exe", "7za.exe", "7zG.exe", "7zr.exe", "rar.exe", "winrar.exe", "wzzip.exe"]);
+let TransferTools = dynamic(["rclone.exe", "megacmd.exe", "megasync.exe", "pscp.exe", "psftp.exe", "winscp.exe", "winscp.com", "scp.exe",
+    "sftp.exe", "ftp.exe", "azcopy.exe"]);
+let DropServices = dynamic(["transfer.sh", "file.io", "gofile.io", "pixeldrain.com", "temp.sh", "catbox.moe", "0x0.st", "bashupload.com",
+    "filebin.net", "tmpfiles.org", "sendspace.com", "wetransfer.com", "mega.nz", "mega.io", "mega.co.nz"]);
+let StorageServices = dynamic(["onedrive.live.com", "1drv.ms", "sharepoint.com", "drive.google.com", "storage.googleapis.com", "dropbox.com",
+    "dropboxapi.com", "blob.core.windows.net", "file.core.windows.net", "upload.box.com", "backblazeb2.com", "wasabisys.com",
+    "r2.cloudflarestorage.com"]);
+let SyncClients = dynamic(["\\Microsoft OneDrive\\", "\\Microsoft\\OneDrive\\", "\\Microsoft Office\\", "\\Dropbox\\Client\\", "\\Windows Defender"]);
+let Commands = DeviceProcessEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where User == "USERNAME" or AccountName =~ User
+| extend Hit = case(
+    ((FileName in~ (ArchiveTools) or ProcessVersionInfoOriginalFileName in~ (ArchiveTools)) and ProcessCommandLine matches regex @"(?i)\s[am]\s")
+        or ProcessCommandLine has_any ("Compress-Archive", "CreateFromDirectory")
+        or (FileName =~ "tar.exe" and ProcessCommandLine matches regex @"^""?(?:[^""]*\\)?(?i:tar(?:\.exe)?)""?\s+(?:(?:.*\s)?-)?[a-z]*c[a-z]*\s|--create"),
+        "Archive created",
+    FileName in~ (TransferTools) or ProcessVersionInfoOriginalFileName in~ (TransferTools), "File transfer tool",
+    (FileName in~ ("curl.exe", "wget.exe") and ProcessCommandLine matches regex @"\s-[sSfkLvig#]*[TF]\s?\S|\s-[sSfkLvig#]*d\s?[""']?@|(?i:--upload-file|--form|--(?:data\S*?|json)[\s=]+[""']?@|--post-file)")
+        or (ProcessCommandLine contains "Upload" and ProcessCommandLine matches regex @"(?i)Upload(File|Data|String|Values)|/upload\s|TransferType\s+Upload")
+        or (ProcessCommandLine has_any ("Invoke-WebRequest", "Invoke-RestMethod", "iwr", "irm")
+            and ProcessCommandLine matches regex @"(?i)-InFile\b|-Body\b|-Method[\s:]+[""']?(Post|Put)\b"),
+        "Upload from the command line",
+    "")
+| where Hit != ""
+| project Timestamp, Stage = "Exfiltration", Activity = Hit, DeviceName,
+    AccountName, ProcessName = FileName, ParentProcess = InitiatingProcessFileName,
+    CommandLine = ProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceProcessEvents";
+let ArchiveFiles = DeviceFileEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("FileCreated", "FileRenamed")
+| where FolderPath has_any (Staging)
+| where FileName matches regex @"(?i)\.(zip|7z|rar|tar|gz|tgz|cab)(\.\d{3})?$"
+| where isempty(FileOriginUrl) and isempty(FileOriginReferrerUrl) and InitiatingProcessFileName !in~ (Browsers)
+| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| project Timestamp, Stage = "Exfiltration", Activity = strcat("Archive written to a staging path | ", tostring(FileSize), " bytes"), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceFileEvents";
+let Connections = DeviceNetworkEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed", "ConnectionFound")
+| where RemoteIPType in ("Public", "FourToSixMapping")
+| where isnotempty(RemoteUrl)
+| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| extend Drop = RemoteUrl has_any (DropServices)
+| extend Storage = RemoteUrl has_any (StorageServices) or (RemoteUrl has "amazonaws.com" and RemoteUrl has "s3")
+| extend IsBrowser = InitiatingProcessFileName in~ (Browsers)
+| extend Hit = case(
+    Drop and IsBrowser, "Browser connected to a file-drop service",
+    Drop, "Program connected to a file-drop service",
+    Storage and not(IsBrowser) and not(InitiatingProcessFolderPath has_any (SyncClients)), "Program connected to a cloud storage service",
+    "")
+| where Hit != ""
+| extend Destination = iff(isnotempty(RemoteUrl), RemoteUrl, RemoteIP)
+| summarize Total = count(), Successful = countif(ActionType == "ConnectionSuccess"), LastSeen = max(Timestamp),
+    arg_min(Timestamp, RemoteIP, InitiatingProcessFileName, InitiatingProcessParentFileName, InitiatingProcessCommandLine)
+    by DeviceName, InitiatingProcessAccountName, InitiatingProcessFolderPath, Destination, RemotePort, Hit
+| project Timestamp, Stage = "Exfiltration", Activity = strcat(Hit,
+    " | ", Total, " events, ", Successful, " successful, last ", format_datetime(LastSeen, "yyyy-MM-dd HH:mm:ss")), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = InitiatingProcessFolderPath, NetworkDestination = strcat(RemoteIP, ":", tostring(RemotePort), iff(Destination != RemoteIP, strcat(" ", Destination), "")), SourceTable = "DeviceNetworkEvents";
+let MountEvents = DeviceEvents
+| where Timestamp between ((T0 - Before - MountLookback) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "UsbDriveMounted"
+| extend Info = parse_json(AdditionalFields)
+| extend Letter = tolower(substring(tostring(Info.DriveLetter), 0, 1)), Product = tostring(Info.ProductName), Serial = tostring(Info.SerialNumber);
+let Drives = MountEvents
+| where isnotempty(Letter) and Letter != "c"
+| summarize MountTime = min(Timestamp), Product = take_any(Product) by DeviceId, Letter;
+let UsbWrites = Drives
+| join kind=inner (DeviceFileEvents
+    | where Timestamp between ((T0 - Before) .. (T0 + After))
+    | where DeviceName startswith Device
+    | where ActionType in ("FileCreated", "FileRenamed")
+    | where User == "USERNAME" or InitiatingProcessAccountName =~ User
+    | where FolderPath matches regex @"^[A-Za-z]:"
+    | extend Letter = tolower(substring(FolderPath, 0, 1))
+    | project Timestamp, DeviceId, DeviceName, Letter, FolderPath, FileSize, InitiatingProcessAccountName, InitiatingProcessFileName,
+        InitiatingProcessParentFileName, InitiatingProcessCommandLine) on DeviceId, Letter
+| where Timestamp >= MountTime
+| summarize Files = dcount(FolderPath), Bytes = sum(FileSize), LastSeen = max(Timestamp),
+    arg_min(Timestamp, FolderPath, InitiatingProcessParentFileName, InitiatingProcessCommandLine)
+    by DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName, Letter
+| project Timestamp, Stage = "Exfiltration", Activity = strcat("Files written to USB drive ", Letter, ": | ", Files, " files, ", Bytes, " bytes, last ",
+    format_datetime(LastSeen, "yyyy-MM-dd HH:mm:ss")), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceFileEvents";
+union Commands, ArchiveFiles, Connections, UsbWrites
+| order by Timestamp asc

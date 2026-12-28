@@ -1,0 +1,132 @@
+// Attack chain, Origin — how the file, link or drive reached the user and the device
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: T1566.001, T1566.002, T1204.001, T1091
+// Stage labels are a guide for the analyst, not proof of cause
+// Adds: no other query puts EmailEvents, Safe Links clicks, browser download origin, URLs opened from an app and USB in one
+// order. network/clickfix-tenant-wide-ioc-hunt.kql needs a known domain; exfiltration/usb-removable-media.kql shows writes to USB
+// Needs, by leg (a missing table fails the whole query: delete that leg's let and its name in the last union):
+//   Mail, Clicks: EmailEvents, EmailAttachmentInfo, EmailUrlInfo, UrlClickEvents; Defender for Office 365. Clicks need Safe Links
+//   MailClientFiles, WebDownloads, UrlOpened, Mounts, FromUsb: DeviceFileEvents, DeviceEvents, DeviceProcessEvents; Defender for Endpoint
+// Mail and Clicks return nothing until Upn is set. They have no device, and AccountName holds the mail address. If the mail
+// address differs from the UPN, run once with each
+// User hides SYSTEM, service and other accounts in the endpoint legs. Mounts ignore User: they often carry no user account
+// WebDownloads gives one row per origin URL and referrer (its first file); download.kql lists the files
+// Mail may arrive days before it is opened: if nothing fits, raise Before (30 days of data at most)
+// Benign causes: newsletters, normal downloads, links opened from chat or mail, company USB drives
+// Cannot show: blocked mail (remove the DeliveryAction line, e.g. for a quarantine release), mail with no counted URL or attachment
+// (QR code image, phone lure), personal webmail content, drives mounted before MountLookback, reuse of a drive letter
+// VERIFY: ActionTypes FileRenamed (DeviceFileEvents) and BrowserLaunchedToOpenUrl (DeviceEvents) are not listed on
+// Microsoft Learn; check each table with
+//   DeviceEvents | where Timestamp > ago(1d) | summarize count() by ActionType
+// VERIFY: UsbDriveMounted and its DriveLetter key are on Learn, but the ProductName and SerialNumber keys are not confirmed for it
+//   DeviceEvents | where Timestamp > ago(30d) | where ActionType == "UsbDriveMounted" | take 5 | project AdditionalFields
+// VERIFY: the USB rows assume FolderPath and command lines show the drive letter (E:\...); test with a known drive
+// Ref: docs/reference/attack-chain-walkthrough.md
+
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
+let Device = "HOSTNAME";
+// OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
+let User = "USERNAME";
+// OPTIONAL: UPN / mail address (e.g. jsmith@example.com); leave as the placeholder to skip the email and click rows
+let Upn = "PASTE_UPN_HERE";
+let Before = 24h;
+let After = 1h;
+// How far before the window to look for the mount that gave a drive its letter
+let MountLookback = 7d;
+let MaxItems = 10;
+let MailClients = dynamic(["outlook.exe", "olk.exe", "thunderbird.exe"]);
+// --- Mail: EmailEvents, EmailAttachmentInfo, EmailUrlInfo ---
+let MailRows = EmailEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where Upn != "PASTE_UPN_HERE" and RecipientEmailAddress =~ Upn
+| where DeliveryAction != "Blocked"
+| where AttachmentCount > 0 or UrlCount > 0
+| summarize arg_min(Timestamp, *) by NetworkMessageId
+| project Timestamp, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Subject, DeliveryAction, DeliveryLocation;
+let MailIds = MailRows | project NetworkMessageId;
+let MailFiles = EmailAttachmentInfo
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where NetworkMessageId in (MailIds) and RecipientEmailAddress =~ Upn
+| summarize FileNames = strcat_array(make_set(FileName, MaxItems), "; ") by NetworkMessageId;
+let MailUrls = EmailUrlInfo
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where NetworkMessageId in (MailIds)
+| summarize Urls = strcat_array(make_set(Url, MaxItems), "; ") by NetworkMessageId;
+let Mail = MailRows
+| join kind=leftouter MailFiles on NetworkMessageId
+| join kind=leftouter MailUrls on NetworkMessageId
+| project Timestamp, Stage = "Origin", Activity = strcat("Email ", DeliveryAction, " to ", DeliveryLocation, " | from ", SenderFromAddress, " | ", Subject), DeviceName = "",
+    AccountName = RecipientEmailAddress, ProcessName = "", ParentProcess = "",
+    CommandLine = "", FilePath = FileNames, NetworkDestination = Urls, SourceTable = "EmailEvents";
+// --- Clicks: UrlClickEvents ---
+let Clicks = UrlClickEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where Upn != "PASTE_UPN_HERE" and AccountUpn =~ Upn
+| project Timestamp, Stage = "Origin", Activity = strcat("URL click in ", Workload, ": ", ActionType, iff(IsClickedThrough == true, ", user clicked through the warning", "")), DeviceName = "",
+    AccountName = AccountUpn, ProcessName = "", ParentProcess = "",
+    CommandLine = "", FilePath = "", NetworkDestination = Url, SourceTable = "UrlClickEvents";
+// --- MailClientFiles: attachment written to disk by a mail client ---
+let MailClientFiles = DeviceFileEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("FileCreated", "FileRenamed")
+| where InitiatingProcessFileName in~ (MailClients)
+| where FileName matches regex @"(?i)\.(msi|msix|docm|dotm|xlsm|xlam|xll|pptm|one|iso|img|vhd|vhdx|lnk|url|hta|chm|js|jse|vbs|vbe|wsf|ps1|bat|cmd|scr|com|dll|exe|jar|zip|rar|7z|cab|html|htm|svg|pdf|docx?|xlsx?|xlsb|pptx?|rtf|eml|msg)$"
+| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| project Timestamp, Stage = "Origin", Activity = "Attachment written to disk by a mail client", DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceFileEvents";
+// --- WebDownloads: where downloaded files came from ---
+let WebDownloads = DeviceFileEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("FileCreated", "FileRenamed")
+| where isnotempty(FileOriginUrl) or isnotempty(FileOriginReferrerUrl)
+| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| summarize Files = dcount(FolderPath), arg_min(Timestamp, FolderPath, InitiatingProcessFileName, InitiatingProcessParentFileName,
+    InitiatingProcessCommandLine) by DeviceName, InitiatingProcessAccountName, FileOriginUrl, FileOriginReferrerUrl
+| project Timestamp, Stage = "Origin", Activity = strcat("Download source, ", Files, " file(s)", iff(isnotempty(FileOriginReferrerUrl), strcat(" | referrer ", FileOriginReferrerUrl), "")), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = iff(isnotempty(FileOriginUrl), FileOriginUrl, FileOriginReferrerUrl), SourceTable = "DeviceFileEvents";
+// --- UrlOpened: link opened from an application ---
+let UrlOpened = DeviceEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "BrowserLaunchedToOpenUrl" and isnotempty(RemoteUrl)
+| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| project Timestamp, Stage = "Origin", Activity = strcat("URL opened in the browser from ", InitiatingProcessFileName), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = RemoteUrl, SourceTable = "DeviceEvents";
+// --- Mounts and FromUsb: removable media ---
+let MountEvents = DeviceEvents
+| where Timestamp between ((T0 - Before - MountLookback) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "UsbDriveMounted"
+| extend Info = parse_json(AdditionalFields)
+| extend Letter = tolower(substring(tostring(Info.DriveLetter), 0, 1)), Product = tostring(Info.ProductName), Serial = tostring(Info.SerialNumber);
+let Mounts = MountEvents
+| where Timestamp >= T0 - Before
+| project Timestamp, Stage = "Origin", Activity = strcat("USB drive mounted, letter ", Letter, ": | ", Product, " | serial ", Serial), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = "", SourceTable = "DeviceEvents";
+let Drives = MountEvents
+| where isnotempty(Letter) and Letter != "c"
+| summarize MountTime = min(Timestamp), Product = take_any(Product) by DeviceId, Letter;
+let FromUsb = Drives
+| join kind=inner (DeviceProcessEvents
+    | where Timestamp between ((T0 - Before) .. (T0 + After))
+    | where DeviceName startswith Device
+    | where User == "USERNAME" or AccountName =~ User
+    | extend OnDrive = FolderPath matches regex @"^[A-Za-z]:" and FolderPath !startswith "C:"
+    | extend Letter = iff(OnDrive, tolower(substring(FolderPath, 0, 1)), tolower(extract(@"(?i)\b([abd-z]):\\", 1, ProcessCommandLine)))
+    | where isnotempty(Letter)
+    | project Timestamp, DeviceId, DeviceName, Letter, OnDrive, AccountName, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName)
+    on DeviceId, Letter
+| where Timestamp >= MountTime
+| project Timestamp, Stage = "Origin", Activity = strcat(iff(OnDrive, "Process run from USB drive ", "Command line uses a file on USB drive "), Letter, ": | ", Product), DeviceName,
+    AccountName, ProcessName = FileName, ParentProcess = InitiatingProcessFileName,
+    CommandLine = ProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceProcessEvents";
+union Mail, Clicks, MailClientFiles, WebDownloads, UrlOpened, Mounts, FromUsb
+| order by Timestamp asc

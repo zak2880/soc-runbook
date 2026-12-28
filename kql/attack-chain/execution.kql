@@ -1,0 +1,93 @@
+// Attack chain, Execution — processes that ran a file which had just landed, or started in a suspicious way
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: T1204.002, T1553.005, T1218.003, T1218.004, T1218.005, T1218.007, T1218.010, T1218.011
+// Stage labels are a guide for the analyst, not proof of cause
+// Adds: links a process to a file written earlier in the window, by SHA1, by image path, or by a script, DLL, document or
+// archive path in the command line, and says what wrote it. process/lolbin-sweep.kql, office-spawning-shells.kql,
+// suspicious-powershell.kql and clickfix-lolbin-from-browser-explorer.kql judge the command line; use them for detail
+// Needs: DeviceProcessEvents, DeviceFileEvents (Defender for Endpoint)
+// One row per process; the first matching reason is shown. "Runs or opens a file written ..." is the strongest: follow the file
+// back in download.kql. A long gap between write and run is a weaker link. FilePath is the image; the landed file is in Activity
+// User hides processes run as SYSTEM, a service or another account (services, many scheduled tasks, runas)
+// KnownPerUser paths are skipped by the user-writable check only; a file that landed there in the window still shows
+// After you check an app in the environment, add its folder to KnownPerUser to reduce noise
+// Benign causes: installers and updaters that write a file then run it, per-user apps, documents opened after a download, browser
+// add-on helpers started through cmd.exe, an administrator who opens a shell from Explorer, logon scripts that start a shell, per-user
+// apps that register a DLL, applications installed on a second drive
+// Cannot show: files that landed before the window, relative or 8.3 short script paths, code inside encoded commands or memory,
+// Office macros that start a process through WMI, script hosts and LOLBins started by cmd.exe or PowerShell when no other check matches,
+// a second path in one command line (only the first is read), a SHA1 match for images in C:\Windows (path match only, to avoid
+// copied system tools)
+// VERIFY: ActionType FileRenamed is not listed on Microsoft Learn; check with
+//   DeviceFileEvents | where Timestamp > ago(1d) | summarize count() by ActionType
+// VERIFY: the path match assumes FolderPath ends with the file name in both tables; check with
+//   DeviceFileEvents | where Timestamp > ago(1d) | summarize count() by FolderPath endswith FileName
+// VERIFY: how a mounted disk image appears in FolderPath (E:\ or \Device\) is not documented; check a known ISO on a test device
+// Ref: docs/reference/attack-chain-walkthrough.md
+
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
+let Device = "HOSTNAME";
+// OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
+let User = "USERNAME";
+let Before = 4h;
+let After = 4h;
+let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
+let KnownPerUser = dynamic(["\\ProgramData\\Microsoft\\Windows Defender\\", "\\AppData\\Local\\Microsoft\\OneDrive\\",
+    "\\AppData\\Local\\Microsoft\\Teams\\", "\\AppData\\Local\\Google\\Chrome\\Application\\"]);
+let ScriptLolbins = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe",
+    "regsvr32.exe", "msiexec.exe", "cmstp.exe", "certutil.exe", "bitsadmin.exe", "curl.exe", "wmic.exe", "msbuild.exe", "installutil.exe"]);
+let ScriptParents = dynamic(["mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe", "regsvr32.exe"]);
+let LureApps = dynamic(["winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe", "onenotem.exe", "msaccess.exe", "mspub.exe",
+    "outlook.exe", "olk.exe", "acrord32.exe", "acrobat.exe", "7zFM.exe", "7zG.exe", "winrar.exe", "winzip64.exe",
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe"]);
+let Landed = DeviceFileEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("FileCreated", "FileRenamed")
+| where FileName matches regex @"(?i)\.(exe|scr|com|ps1|psm1|bat|cmd|js|jse|vbs|vbe|wsf|hta|chm|dll|ocx|cpl|xll|msi|lnk|jar|docm|docx?|dotm|xlsm|xlsb|xlsx?|xlam|pptm|pptx?|rtf|pdf|one|html?|svg|zip|rar|7z)$"
+| extend Path = iff(FolderPath endswith FileName, FolderPath, strcat(FolderPath, "\\", FileName))
+| project LandTime = Timestamp, DeviceId, LandedPath = Path, LandedBy = InitiatingProcessFileName, LandedFrom = FileOriginUrl,
+    Keys = pack_array(tolower(SHA1), tolower(Path))
+| mv-expand Key = Keys to typeof(string)
+| where isnotempty(Key)
+| project-away Keys;
+let Proc = DeviceProcessEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where User == "USERNAME" or AccountName =~ User
+| project Timestamp, DeviceId, DeviceName, AccountName, FileName, FolderPath, SHA1, ProcessId, ProcessCreationTime, ProcessCommandLine,
+    InitiatingProcessFileName, OriginalName = ProcessVersionInfoOriginalFileName;
+let Linked = Proc
+| extend UsedPath = extract(@"(?i)\b([a-z]:\\[^""<>|*?:/]+?\.(?:ps1|psm1|bat|cmd|js|jse|vbs|vbe|wsf|hta|chm|dll|ocx|cpl|xll|msi|lnk|jar|docm|docx?|dotm|xlsm|xlsb|xlsx?|xlam|pptm|pptx?|rtf|pdf|one|html?|svg|zip|rar|7z))\b", 1, ProcessCommandLine)
+| project ProcTime = Timestamp, DeviceId, ProcessId, ProcessCreationTime,
+    Keys = pack_array(iff(FolderPath startswith "C:\\Windows\\", "", tolower(SHA1)), tolower(FolderPath), tolower(UsedPath))
+| mv-expand Key = Keys to typeof(string)
+| where isnotempty(Key)
+| join kind=inner Landed on DeviceId, Key
+| where ProcTime >= LandTime
+| summarize arg_max(LandTime, LandedPath, LandedBy, LandedFrom, ProcTime) by DeviceId, ProcessId, ProcessCreationTime
+| project DeviceId, ProcessId, ProcessCreationTime,
+    Link = strcat("Runs or opens a file written ", datetime_diff("second", ProcTime, LandTime), "s earlier by ", LandedBy, ": ", LandedPath,
+        iff(isnotempty(LandedFrom), strcat(" | from ", LandedFrom), ""));
+Proc
+| join kind=leftouter Linked on DeviceId, ProcessId, ProcessCreationTime
+| extend IsLolbin = FileName in~ (ScriptLolbins) or OriginalName in~ (ScriptLolbins)
+| extend Hit = case(
+    isnotempty(Link), Link,
+    IsLolbin and InitiatingProcessFileName in~ (LureApps), "Script host or LOLBin started by an Office, mail, browser, PDF or archive app",
+    IsLolbin and InitiatingProcessFileName in~ (ScriptParents), "Script host or LOLBin started by another script host",
+    (FileName in~ ("rundll32.exe", "regsvr32.exe") or OriginalName in~ ("rundll32.exe", "regsvr32.exe")) and ProcessCommandLine has_any (UserWritable),
+        "rundll32 or regsvr32 with a file in a user-writable path",
+    IsLolbin and InitiatingProcessFileName =~ "explorer.exe", "Script host or LOLBin started from Explorer",
+    FolderPath startswith "\\Device\\" or FolderPath startswith "\\\\"
+        or (FolderPath matches regex @"^[A-Za-z]:" and FolderPath !startswith "C:"),
+        "Image on another drive, mounted container or share",
+    FolderPath has_any (UserWritable) and not(FolderPath has_any (KnownPerUser)), "Image in a user-writable path",
+    "")
+| where Hit != ""
+| project Timestamp, Stage = "Execution", Activity = Hit, DeviceName,
+    AccountName, ProcessName = FileName, ParentProcess = InitiatingProcessFileName,
+    CommandLine = ProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceProcessEvents"
+| order by Timestamp asc
