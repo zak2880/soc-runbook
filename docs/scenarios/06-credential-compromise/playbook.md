@@ -74,7 +74,7 @@ Run steps 9 to 12 for every exposed account from step 8, or for the alert accoun
     - If an MFA burst: look for a successful sign-in from the first failed prompt to now. A success from a burst IP or country, or one the user doesn't recognise = compromised; escalate. With no success, still treat the password as known to the attacker.
     - If a legacy-auth success: escalate; the account needs step 19.
 
-12. **Check for accounts and group changes the attacker made.** New local accounts: [new-local-accounts-created.kql](../../../kql/identity/new-local-accounts-created.kql). It matches `DeviceName` exactly and looks back 7 days from now, so enter the FQDN and widen the window if T0 is older. It filters on `TimeGenerated`; VERIFY (tenant) that it runs in your portal. Directory changes: the Entra audit log for role and group changes since T0.
+12. **Check for accounts and group changes the attacker made.** New local accounts and additions to local Administrators: [new-local-accounts-created.kql](../../../kql/identity/new-local-accounts-created.kql). Set T0 and the short device name; it covers T0 − 7 days to T0 + 2 days. It needs two audit policies (see its header) and unverified `ActionType` names (VERIFY (tenant)), so no rows doesn't clear the device. Directory changes: the Entra audit log for role and group changes since T0.
     - Expect: no new accounts or memberships without a change record.
     - If not: record them. Don't remove anything yet; that is step 17.
 

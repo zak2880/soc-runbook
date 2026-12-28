@@ -87,7 +87,10 @@ Long, random-looking labels that change on every query under one parent domain =
 - **Count unique labels per parent domain** (`c2.example.net` above), not per full name. Every query in a tunnel has a different full name, so a count per name is always 1.
 - **DNS beacons can be slow.** ATT&CK T1071.004: "DNS beacons may be difficult to detect because the beacons infrequently communicate with infected devices."
 - **Where to see query names:** `DnsConnectionInspected` events, if your tenant has them (see the table above); the investigation package's `DnsCache.txt` (names the device resolved recently); and the customer's DNS server or resolver logs, if they keep them.
-- **Don't rely on [dns-tunnelling.kql](../../../kql/network/dns-tunnelling.kql).** It groups by the full name, so its unique-label count is always 1, and it looks back 24 hours from when you run it, not from T0. Zero rows from it don't clear a device.
+- **[dns-tunnelling.kql](../../../kql/network/dns-tunnelling.kql)** counts unique names per device and parent domain from T0 − 24h to T0 + 24h, and keeps 30 or more. For one suspect device, set `MinUniqueSubs` to 10. A hit is a reason to look, not proof.
+  - It needs `DnsConnectionInspected` rows (VERIFY (tenant)). Without them it reads only port 53 rows that have a `RemoteUrl`, which seldom hold the query name.
+  - It misses DNS over HTTPS or TLS, slow tunnels, names spread over many parent domains and some tunnels sent straight to a server with no parent domain (see its header). The thresholds are starting points, not measured values.
+  - Zero rows don't clear a device.
 - **DNS over HTTPS.** ATT&CK T1572: "queries to resolve C2 infrastructure may be encapsulated within encrypted HTTPS packets." Those lookups never appear as DNS; you see only HTTPS connections to the resolver.
 - A DNS tunnelling pattern is a playbook escalation trigger. The parent domain is the IOC.
 

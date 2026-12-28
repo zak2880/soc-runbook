@@ -40,6 +40,10 @@ FAIL  kql/process/suspicious-powershell.kql
       line 8, col 3: A closing parenthesis was expected
 ```
 
+## Checking ActionType names
+
+The syntax check does not test `ActionType` values. To see which names marked VERIFY your tenant records, run [verify-actiontypes.kql](../../kql/triage/verify-actiontypes.kql) in Advanced Hunting. A name that is "not seen" is not proved wrong: read the query's header.
+
 ## scratchpad/ folder
 
 Files in `scratchpad/` are excluded from the syntax check and from git. Use it for work-in-progress queries before committing.

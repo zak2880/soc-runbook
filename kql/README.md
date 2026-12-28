@@ -6,10 +6,10 @@ All queries are syntax-checked by the harness in `tests/kql-smoke/`. See [docs/r
 
 Replace placeholders before running:
 
-- `HOSTNAME` — the **short** device name (e.g. `PC01`). Queries match it with `DeviceName startswith "HOSTNAME"`, which is case-insensitive and also matches the FQDN that `DeviceName` stores. It also matches longer names that share the prefix (`PC01` matches `PC010`), so check `DeviceName` in the results. In [malware/](#malware) you can set it to `""` for an estate-wide hunt; shorten `Before` and `After` first.
+- `HOSTNAME` — the **short** device name (e.g. `PC01`). Queries match it with `DeviceName startswith "HOSTNAME"`, which is case-insensitive and also matches the FQDN that `DeviceName` stores. It also matches longer names that share the prefix (`PC01` matches `PC010`), so check `DeviceName` in the results. In [malware/](#malware), [dns-tunnelling.kql](network/dns-tunnelling.kql), [beacon-after-hours.kql](network/beacon-after-hours.kql), [new-local-accounts-created.kql](identity/new-local-accounts-created.kql) and [clickfix-lolbin-from-browser-explorer.kql](process/clickfix-lolbin-from-browser-explorer.kql) you can set it to `""` for an estate-wide hunt; shorten `Before` and `After` first.
 - `USERNAME` — the SAM account name (e.g. `jsmith`), not the UPN. In [attack-chain/](#attack-chain) and [malware/](#malware) it is optional: leave it as `USERNAME`, or set it to `""`, to include every account.
 - `PASTE_UPN_HERE` — optional, used by [attack-chain/origin.kql](attack-chain/origin.kql) and [attack-chain/full-timeline.kql](attack-chain/full-timeline.kql): the user's UPN or mail address (e.g. `jsmith@example.com`). Leave it to skip the email and click rows.
-- `Before` / `After` — in [attack-chain/](#attack-chain) and [malware/](#malware), how far either side of `T0` to search. Each file has its own defaults; change them as needed.
+- `Before` / `After` — in [attack-chain/](#attack-chain), [malware/](#malware) and the four queries named in the `HOSTNAME` bullet, how far either side of `T0` to search. Each file has its own defaults; change them as needed.
 - `PASTE_SHA1_HERE` / `PASTE_SHA256_HERE` — file hashes. SHA256 is often empty in Defender tables; paste SHA1 too.
 - `IOC` — optional, used only by [triage/post-alert-quick-triage.kql](triage/post-alert-quick-triage.kql): the IP, domain, URL fragment, file name or SHA1 from the alert. Leave it as `PASTE_IOC_HERE` to skip the indicator rows.
 - `T0` — the incident time in UTC, on the line under `// REPLACE: incident time`. Both the `.kql` files and the copies embedded in `docs/` use `datetime(PASTE_TIME_UTC)`, which fails to parse until replaced. For a routine hunt, set `T0` to `now()`.
@@ -27,7 +27,7 @@ Each query's second header line says where it runs (`// Runs in:`). Defender tab
 | [lolbin-sweep.kql](process/lolbin-sweep.kql) | All LOLBin abuse in one query — certutil, mshta, regsvr32, rundll32, wmic, bitsadmin | T1218.005, T1218.010, T1218.011, T1059.001, T1059.007, T1105, T1140, T1047, T1197, T1003.001, T1490 |
 | [processes-in-time-window.kql](process/processes-in-time-window.kql) | All process events on a device within a specific time window | n/a (triage) |
 | [credential-access-sweep.kql](process/credential-access-sweep.kql) | Mimikatz, DCSync, Kerberoasting, AS-REP roasting, token manipulation | T1003.001, T1003.002, T1003.003, T1003.006, T1558.003, T1558.004 |
-| [clickfix-lolbin-from-browser-explorer.kql](process/clickfix-lolbin-from-browser-explorer.kql) | LOLBin spawned from explorer.exe/browser with encoded/hidden command line, correlated to browser activity | T1204.004 |
+| [clickfix-lolbin-from-browser-explorer.kql](process/clickfix-lolbin-from-browser-explorer.kql) | LOLBin spawned from explorer.exe/browser with encoded/hidden command line, with the nearest browser process start in the 5 minutes before, if any | T1204.004 |
 
 ---
 
@@ -37,9 +37,9 @@ Each query's second header line says where it runs (`// Runs in:`). Defender tab
 |------|----------------|-------|
 | [beacon-high-connection-count.kql](network/beacon-high-connection-count.kql) | Devices hitting the same external IP 30+ times per day | T1071.001 |
 | [beacon-interval-regularity.kql](network/beacon-interval-regularity.kql) | Low standard deviation of connection intervals — catches jittered beacons | T1071.001 |
-| [beacon-after-hours.kql](network/beacon-after-hours.kql) | Outbound connections continuing at 01:00–05:00 UTC | T1071.001 |
+| [beacon-after-hours.kql](network/beacon-after-hours.kql) | More than 10 outbound connections to external addresses from one device in one night, 01:00 to 04:59 UTC | T1071.001 |
 | [beacon-suspicion-score.kql](network/beacon-suspicion-score.kql) | Combined score across count, after-hours activity, and port consistency | T1071.001 |
-| [dns-tunnelling.kql](network/dns-tunnelling.kql) | Base64-encoded subdomains indicating DNS-based C2 or exfiltration | T1071.004 |
+| [dns-tunnelling.kql](network/dns-tunnelling.kql) | Many different long names under one parent domain from one device (hex, base32, base64 or other text), as in DNS tunnelling | T1071.004 |
 | [lateral-movement-scanning.kql](network/lateral-movement-scanning.kql) | Device probing internal IPs on SMB, RDP, WinRM, and WMI ports | T1046 |
 | [unusual-outbound-ports.kql](network/unusual-outbound-ports.kql) | Connections on known C2 and reverse shell ports (4444, 50050, 1337, etc.) | T1571 |
 | [lots-suspicious-process-to-cloud.kql](network/lots-suspicious-process-to-cloud.kql) | Non-browser process connecting to Discord CDN, Telegram, Pastebin, paste sites | T1102 |
@@ -78,7 +78,7 @@ Each query's second header line says where it runs (`// Runs in:`). Defender tab
 |------|----------------|-------|
 | [lsass-access-credential-dump.kql](identity/lsass-access-credential-dump.kql) | Non-Windows process opening lsass.exe | T1003.001 |
 | [user-on-multiple-devices.kql](identity/user-on-multiple-devices.kql) | Account appearing on 3+ devices via network or RDP logon | T1021.001 |
-| [new-local-accounts-created.kql](identity/new-local-accounts-created.kql) | New local user accounts created on a device | T1136.001 |
+| [new-local-accounts-created.kql](identity/new-local-accounts-created.kql) | New local user accounts, and accounts added to the local Administrators group | T1136.001, T1098.007 |
 | [all-alerts-for-device.kql](identity/all-alerts-for-device.kql) | All Defender alerts for a specific device in the last 7 days | n/a (triage) |
 | [entra-impossible-travel.kql](identity/entra-impossible-travel.kql) | Account signing in from two different countries within 1 hour | T1078 |
 | [entra-mfa-fatigue.kql](identity/entra-mfa-fatigue.kql) | 5+ failed MFA prompts in 10 minutes against a single account | T1621 |
@@ -141,6 +141,7 @@ Guides: [infostealers](../docs/reference/malware-infostealers.md), [loaders](../
 | File | What it detects | MITRE |
 |------|----------------|-------|
 | [post-alert-quick-triage.kql](triage/post-alert-quick-triage.kql) | One timeline of suspicious process, network, file, registry, lsass and alert activity on a device around T0, plus optional IOC rows. Run straight after a TI file or network-match alert | n/a (triage) |
+| [verify-actiontypes.kql](triage/verify-actiontypes.kql) | Which unverified `ActionType` names the tenant records: event count and last seen, 30 days by default. "Not seen" does not prove that a name is wrong | n/a (triage) |
 
 ---
 

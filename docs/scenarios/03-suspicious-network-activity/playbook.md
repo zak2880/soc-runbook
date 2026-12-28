@@ -119,10 +119,10 @@ If you don't hold the rights for a step here (Collect file, Live Response), requ
     - If a logon or remote execution on a target: escalate (lateral movement from the device). Each target is in scope: run this playbook from step 2 for it, and follow the [credential compromise playbook](../06-credential-compromise/playbook.md) from step 2 for this device.
     - If repeated connections go between this device and one internal device, or a process is listening on an unusual port (step 10 `connections`): treat it as possible internal C2. Run this playbook from step 2 for the other device.
 
-16. **Check DNS for the device:** long, changing labels under one parent domain in `DnsConnectionInspected` events (if your tenant has them), the package's `DnsCache.txt`, and the customer's DNS logs ([investigation: DNS beaconing](investigation.md#dns-beaconing)).
+16. **Check DNS for the device:** long, changing labels under one parent domain in `DnsConnectionInspected` events (if your tenant has them), the package's `DnsCache.txt`, and the customer's DNS logs ([investigation: DNS beaconing](investigation.md#dns-beaconing)). Run [dns-tunnelling.kql](../../../kql/network/dns-tunnelling.kql) with T0, the device and `MinUniqueSubs` 10.
     - Expect: no such pattern.
     - If found: escalate (a DNS tunnelling pattern). Record the parent domain as an IOC.
-    - No DNS data doesn't clear the device: DNS over HTTPS hides lookups, and the query library's DNS query can't count changing labels.
+    - No DNS data or no query rows doesn't clear the device: DNS over HTTPS hides lookups, the query needs `DnsConnectionInspected` rows (VERIFY (tenant)), and slow tunnels stay under its threshold.
 
 17. **Check persistence** with the [persistence playbook](../04-persistence-detected/playbook.md): run keys, scheduled tasks, services, startup folders and WMI. Compare with the package's Autoruns, Scheduled tasks and Services, or Live Response `persistence`.
     - Expect: nothing the attacker added.
