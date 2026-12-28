@@ -19,9 +19,10 @@
 //   a hosting domain (such as github.io or workers.dev) is one parent for all its customers;
 //   a normal domain with a listed name (such as co.xx where people register directly under .xx) is split, and a tunnel on it can be missed
 // Cannot show: a tunnel sent straight to a DNS server without a parent domain (dnscat.<hex>): with two labels nothing is left of the
-// parent, so the name is dropped, and with more labels each name can get its own parent; DNS over HTTPS or TLS; names shorter than MinChars; slow tunnels below MinUniqueSubs; names spread over many parent domains;
-// the process: DnsConnectionInspected rows do not hold one, so Processes comes from OtherPort53Rows only and is usually empty. On a DNS
-// server the rows describe lookups for its clients: find the client in the DNS server log
+// parent, so the name is dropped, and with more labels each name can get its own parent; DNS over HTTPS or TLS; names shorter than
+// MinChars; slow tunnels below MinUniqueSubs; names spread over many parent domains; the process: DnsConnectionInspected rows may not
+// hold one (see VERIFY below), so Processes can be empty. On a DNS server the rows describe lookups for its clients: find the client in
+// the DNS server log
 // VERIFY: ActionType DnsConnectionInspected and its AdditionalFields keys query and qtype_name are not on Microsoft Learn. They come from
 // the Microsoft Defender for Endpoint blog "Enrich your advanced hunting experience using network layer signals from Zeek"; check with
 //   DeviceNetworkEvents | where Timestamp > ago(1d) | where ActionType == "DnsConnectionInspected" | take 5 | project AdditionalFields
