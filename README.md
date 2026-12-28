@@ -35,6 +35,10 @@ Each scenario folder contains an **investigation guide** (what to look for, how 
 | [Common false positives](docs/reference/common-false-positives.md) | Benign activity that pattern-matches to malicious behaviour — FP confirmation and closure |
 | [Threat intel enrichment](docs/reference/threat-intel-enrichment.md) | VirusTotal, AbuseIPDB, Shodan, URLScan, Defender TI |
 | [Attack-chain walkthrough](docs/reference/attack-chain-walkthrough.md) | Working back from an alert to the origin, then forwards to exfiltration |
+| [Infostealers](docs/reference/malware-infostealers.md) | Browser secret theft: order of activity, which query first, false positives, escalation |
+| [Loaders](docs/reference/malware-loaders.md) | DLL sideloading and injected system processes: order of activity, queries, escalation |
+| [Remote access trojans and RMM](docs/reference/malware-remote-access-trojans.md) | Hands-on activity through remote-access tools: order of activity, queries, escalation |
+| [Ransomware precursors](docs/reference/malware-ransomware-precursors.md) | Discovery, service stops and remote-execution spread before encryption |
 | [KQL validation](docs/reference/kql-validation.md) | Running the syntax checker, adding new queries |
 
 ---
@@ -53,6 +57,7 @@ Full index with MITRE mappings in [kql/README.md](kql/README.md).
 | [kql/ransomware/](kql/ransomware/) | VSS deletion, mass renames, Defender disabled, log clearing |
 | [kql/exfiltration/](kql/exfiltration/) | Archive staging, upload tools, file-drop and webhook services, firewall volume, USB, mailbox forwarding rules |
 | [kql/attack-chain/](kql/attack-chain/) | Origin, download, execution, persistence, C2, exfiltration and a full timeline for one device and user |
+| [kql/malware/](kql/malware/) | Infostealer decryption, DLL sideloading, injected system processes, RMM hands-on activity, recon, service stops and remote-execution fan-out |
 | [kql/triage/](kql/triage/) | Post-alert quick check on one device (TI file / network match) |
 
 ---
@@ -74,7 +79,7 @@ Defender/EDR tampered or killed
 
 ## MITRE ATT&CK coverage
 
-Full technique mapping in [MITRE-mapping.md](MITRE-mapping.md), against ATT&CK v20.0 (Enterprise): 90 technique and sub-technique IDs across 13 tactics. 66 have a `.kql` query, 6 have investigation guidance only, and 18 are listed as gaps.
+Full technique mapping in [MITRE-mapping.md](MITRE-mapping.md), against ATT&CK v20.0 (Enterprise): 96 technique and sub-technique IDs across 13 tactics. 77 have a `.kql` query, 5 have investigation guidance only, and 14 are listed as gaps.
 
 ---
 

@@ -20,6 +20,8 @@ Built for daily use as an L2 CSOC Analyst. Queries are written against:
 - `AlertInfo` and `AlertEvidence` (replace the retired `DeviceAlertEvents`)
 - `DeviceLogonEvents`
 - `DeviceEvents`
+- `DeviceImageLoadEvents`
+- `DeviceFileCertificateInfo`
 - `AADSignInEventsBeta`
 - `EmailEvents`, `EmailAttachmentInfo`, `EmailUrlInfo` and `UrlClickEvents` (need Defender for Office 365; `UrlClickEvents` needs Safe Links)
 
@@ -47,6 +49,7 @@ soc-runbook/
 │   ├── ransomware/     Ransomware-specific detection
 │   ├── exfiltration/   Data staging and exfiltration
 │   ├── attack-chain/   Stage-by-stage investigation and full timeline
+│   ├── malware/        Malware behaviour hunts
 │   └── triage/         Post-alert quick checks
 ├── scripts/            Utility scripts (KQL smoke test runner)
 ├── tests/kql-smoke/    .NET KQL syntax validation harness

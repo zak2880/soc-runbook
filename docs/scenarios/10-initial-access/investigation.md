@@ -226,7 +226,7 @@ Where the password came from may be outside this device: a phishing page, or ano
 
 ## Remote-access tools
 
-If the trace back ends at a remote-access tool (for example ScreenConnect, AnyDesk, TeamViewer or Quick Assist), that tool may be the way in, not noise. MITRE describes callers posing as IT staff directing victims to install remote management tools (T1566.004).
+If the trace back ends at a remote-access tool (for example ScreenConnect, AnyDesk, TeamViewer or Quick Assist), that tool may be the way in, not noise. MITRE describes callers posing as IT staff directing victims to install remote management tools (T1566.004). To see what the tool started, use the [remote access guide](../../reference/malware-remote-access-trojans.md).
 
 A vendor signature, a vendor domain and a fixed connection interval prove nothing here: an attacker-installed agent passes all three. Check:
 - Is the product on the customer's approved list?

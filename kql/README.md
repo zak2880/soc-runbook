@@ -6,10 +6,10 @@ All queries are syntax-checked by the harness in `tests/kql-smoke/`. See [docs/r
 
 Replace placeholders before running:
 
-- `HOSTNAME` — the **short** device name (e.g. `PC01`). Queries match it with `DeviceName startswith "HOSTNAME"`, which is case-insensitive and also matches the FQDN that `DeviceName` stores. It also matches longer names that share the prefix (`PC01` matches `PC010`), so check `DeviceName` in the results.
-- `USERNAME` — the SAM account name (e.g. `jsmith`), not the UPN. In [attack-chain/](#attack-chain) it is optional: leave it as `USERNAME`, or set it to `""`, to include every account.
+- `HOSTNAME` — the **short** device name (e.g. `PC01`). Queries match it with `DeviceName startswith "HOSTNAME"`, which is case-insensitive and also matches the FQDN that `DeviceName` stores. It also matches longer names that share the prefix (`PC01` matches `PC010`), so check `DeviceName` in the results. In [malware/](#malware) you can set it to `""` for an estate-wide hunt; shorten `Before` and `After` first.
+- `USERNAME` — the SAM account name (e.g. `jsmith`), not the UPN. In [attack-chain/](#attack-chain) and [malware/](#malware) it is optional: leave it as `USERNAME`, or set it to `""`, to include every account.
 - `PASTE_UPN_HERE` — optional, used by [attack-chain/origin.kql](attack-chain/origin.kql) and [attack-chain/full-timeline.kql](attack-chain/full-timeline.kql): the user's UPN or mail address (e.g. `jsmith@example.com`). Leave it to skip the email and click rows.
-- `Before` / `After` — in [attack-chain/](#attack-chain), how far either side of `T0` to search. Each file has its own defaults; change them as needed.
+- `Before` / `After` — in [attack-chain/](#attack-chain) and [malware/](#malware), how far either side of `T0` to search. Each file has its own defaults; change them as needed.
 - `PASTE_SHA1_HERE` / `PASTE_SHA256_HERE` — file hashes. SHA256 is often empty in Defender tables; paste SHA1 too.
 - `IOC` — optional, used only by [triage/post-alert-quick-triage.kql](triage/post-alert-quick-triage.kql): the IP, domain, URL fragment, file name or SHA1 from the alert. Leave it as `PASTE_IOC_HERE` to skip the indicator rows.
 - `T0` — the incident time in UTC, on the line under `// REPLACE: incident time`. Both the `.kql` files and the copies embedded in `docs/` use `datetime(PASTE_TIME_UTC)`, which fails to parse until replaced. For a routine hunt, set `T0` to `now()`.
@@ -115,6 +115,24 @@ One query per stage for one device and user around `T0`, plus a full timeline. S
 | [c2.kql](attack-chain/c2.kql) | First public connection of each suspicious process to each destination and port | T1071.001, T1102, T1571 |
 | [exfiltration.kql](attack-chain/exfiltration.kql) | Archives, transfer tools, uploads, file-drop and storage connections, and USB writes in time order | T1560.001, T1074.001, T1048, T1567.002, T1052.001 |
 | [full-timeline.kql](attack-chain/full-timeline.kql) | One stage-labelled timeline from origin to exfiltration, with stronger conditions than the stage files | n/a (triage) |
+
+---
+
+## malware/
+
+Behaviour hunts for infostealers, loaders, remote-access tools and ransomware preparation. They take the same `T0`, `Device`, `User`, `Before` and `After` inputs as [attack-chain/](#attack-chain): `User` is optional (leave `USERNAME`, or set `""`), and here `Device` can be `""` for an estate-wide hunt. A hit is a reason to look, not proof.
+
+Guides: [infostealers](../docs/reference/malware-infostealers.md), [loaders](../docs/reference/malware-loaders.md), [remote access trojans and RMM](../docs/reference/malware-remote-access-trojans.md), [ransomware precursors](../docs/reference/malware-ransomware-precursors.md).
+
+| File | What it detects | MITRE |
+|------|----------------|-------|
+| [infostealer-browser-secret-decryption.kql](malware/infostealer-browser-secret-decryption.kql) | DPAPI decrypt of browser-labelled data by a process that is not that browser, with any public connection that follows | T1555.003, T1041 |
+| [loader-dll-sideloading.kql](malware/loader-dll-sideloading.kql) | DLL not signed and trusted, loaded from a signed or unknown program's own user-writable folder, recently written | T1574.001 |
+| [loader-bare-process-callout.kql](malware/loader-bare-process-callout.kql) | System tool run with no arguments that connects to a public address | T1055 |
+| [rat-remote-tool-hands-on.kql](malware/rat-remote-tool-hands-on.kql) | RMM or remote desktop tool that starts shells, recon, installers or a second remote tool | T1219.002 |
+| [ransomware-recon-burst.kql](malware/ransomware-recon-burst.kql) | 4+ different recon types by one account on one device in 15 minutes | T1482, T1018, T1087.002, T1057, T1082 |
+| [ransomware-service-stop-burst.kql](malware/ransomware-service-stop-burst.kql) | 5+ different services or processes stopped, disabled or killed in 10 minutes | T1489 |
+| [ransomware-remote-execution-fanout.kql](malware/ransomware-remote-execution-fanout.kql) | One source and account running remote commands against 3+ targets, or a target list, in 30 minutes | T1021.002, T1569.002, T1047 |
 
 ---
 
