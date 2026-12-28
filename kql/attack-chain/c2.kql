@@ -25,6 +25,8 @@ let T0 = datetime(PASTE_TIME_UTC);
 let Device = "HOSTNAME";
 // OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
 let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = User == strcat("USER", "NAME");
 let Before = 1h;
 let After = 24h;
 let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
@@ -41,7 +43,7 @@ DeviceNetworkEvents
 | where DeviceName startswith Device
 | where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed", "ConnectionFound")
 | where RemoteIPType in ("Public", "FourToSixMapping")
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | extend Hit = case(
     InitiatingProcessFileName in~ (ScriptLolbins) or InitiatingProcessVersionInfoOriginalFileName in~ (ScriptLolbins),
         "Script host or LOLBin connected out",

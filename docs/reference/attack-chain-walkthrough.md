@@ -43,7 +43,7 @@ Skip to the step that matches your alert. At each step, write down the time, pat
 
 1. **From a C2 or persistence alert to execution.**
    - C2: in `c2.kql`, carry `FilePath` (the program that connected), `AccountName` and `Timestamp`.
-   - Persistence: in `persistence.kql`, carry what the entry starts. It is in `Activity` for a registry value, and in `FilePath` for a Startup folder file. `CommandLine` shows the process that made the entry.
+   - Persistence: in `persistence.kql`, carry what the entry starts. It is in `Activity` for a registry value, and in `FilePath` for a Startup folder file. For a row from a task or service command, it is in `CommandLine` (`/tr`, `binPath` or the PowerShell action). For a `ScheduledTaskCreated` or `ServiceInstalled` event, read the raw fields in `Activity`, and `FilePath` for a service. In the other rows, `CommandLine` is the process that made the entry.
    - Set `T0` to the earliest `Timestamp` found. Run `execution.kql`.
 2. **From execution to download.** Find the row for that program in `FilePath`, `CommandLine` or `Activity`. "Runs or opens a file written ..." in `Activity` gives the landed path, the writing process, the delay in seconds and sometimes the URL. Set `T0` to the write time (run time minus the delay). Run `download.kql`; raise `Before` if the file is older than 4h.
 3. **From download to origin.** Find the file in `FilePath`. Carry `NetworkDestination` (the origin URL), the file name, the SHA1 and referrer in `Activity`, and `ProcessName` (browser, mail client or archive tool). If the writer is an archive tool, find the archive's own row and repeat. Set `T0` to its `Timestamp` and run `origin.kql` with `Upn` set.

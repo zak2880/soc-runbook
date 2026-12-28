@@ -23,11 +23,13 @@ let T0 = datetime(PASTE_TIME_UTC);
 let Device = "HOSTNAME";
 // OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
 let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = User == strcat("USER", "NAME");
 let Before = 1h;
 let After = 4h;
 ```
 
-Optional user filter: `| where User == "USERNAME" or AccountName =~ User`.
+Optional user filter: `| where AllUsers or AccountName =~ User`.
 
 ## Attack-chain columns
 

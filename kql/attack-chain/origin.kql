@@ -29,6 +29,8 @@ let T0 = datetime(PASTE_TIME_UTC);
 let Device = "HOSTNAME";
 // OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
 let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = User == strcat("USER", "NAME");
 // OPTIONAL: UPN / mail address (e.g. jsmith@example.com); leave as the placeholder to skip the email and click rows
 let Upn = "PASTE_UPN_HERE";
 let Before = 24h;
@@ -40,7 +42,7 @@ let MailClients = dynamic(["outlook.exe", "olk.exe", "thunderbird.exe"]);
 // --- Mail: EmailEvents, EmailAttachmentInfo, EmailUrlInfo ---
 let MailRows = EmailEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
-| where Upn != "PASTE_UPN_HERE" and RecipientEmailAddress =~ Upn
+| where Upn has "@" and RecipientEmailAddress =~ Upn
 | where DeliveryAction != "Blocked"
 | where AttachmentCount > 0 or UrlCount > 0
 | summarize arg_min(Timestamp, *) by NetworkMessageId
@@ -63,7 +65,7 @@ let Mail = MailRows
 // --- Clicks: UrlClickEvents ---
 let Clicks = UrlClickEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
-| where Upn != "PASTE_UPN_HERE" and AccountUpn =~ Upn
+| where Upn has "@" and AccountUpn =~ Upn
 | project Timestamp, Stage = "Origin", Activity = strcat("URL click in ", Workload, ": ", ActionType, iff(IsClickedThrough == true, ", user clicked through the warning", "")), DeviceName = "",
     AccountName = AccountUpn, ProcessName = "", ParentProcess = "",
     CommandLine = "", FilePath = "", NetworkDestination = Url, SourceTable = "UrlClickEvents";
@@ -74,7 +76,7 @@ let MailClientFiles = DeviceFileEvents
 | where ActionType in ("FileCreated", "FileRenamed")
 | where InitiatingProcessFileName in~ (MailClients)
 | where FileName matches regex @"(?i)\.(msi|msix|docm|dotm|xlsm|xlam|xll|pptm|one|iso|img|vhd|vhdx|lnk|url|hta|chm|js|jse|vbs|vbe|wsf|ps1|bat|cmd|scr|com|dll|exe|jar|zip|rar|7z|cab|html|htm|svg|pdf|docx?|xlsx?|xlsb|pptx?|rtf|eml|msg)$"
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | project Timestamp, Stage = "Origin", Activity = "Attachment written to disk by a mail client", DeviceName,
     AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
     CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceFileEvents";
@@ -84,7 +86,7 @@ let WebDownloads = DeviceFileEvents
 | where DeviceName startswith Device
 | where ActionType in ("FileCreated", "FileRenamed")
 | where isnotempty(FileOriginUrl) or isnotempty(FileOriginReferrerUrl)
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | summarize Files = dcount(FolderPath), arg_min(Timestamp, FolderPath, InitiatingProcessFileName, InitiatingProcessParentFileName,
     InitiatingProcessCommandLine) by DeviceName, InitiatingProcessAccountName, FileOriginUrl, FileOriginReferrerUrl
 | project Timestamp, Stage = "Origin", Activity = strcat("Download source, ", Files, " file(s)", iff(isnotempty(FileOriginReferrerUrl), strcat(" | referrer ", FileOriginReferrerUrl), "")), DeviceName,
@@ -95,7 +97,7 @@ let UrlOpened = DeviceEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
 | where ActionType == "BrowserLaunchedToOpenUrl" and isnotempty(RemoteUrl)
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | project Timestamp, Stage = "Origin", Activity = strcat("URL opened in the browser from ", InitiatingProcessFileName), DeviceName,
     AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
     CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = RemoteUrl, SourceTable = "DeviceEvents";
@@ -118,7 +120,7 @@ let FromUsb = Drives
 | join kind=inner (DeviceProcessEvents
     | where Timestamp between ((T0 - Before) .. (T0 + After))
     | where DeviceName startswith Device
-    | where User == "USERNAME" or AccountName =~ User
+    | where AllUsers or AccountName =~ User
     | extend OnDrive = FolderPath matches regex @"^[A-Za-z]:" and FolderPath !startswith "C:"
     | extend Letter = iff(OnDrive, tolower(substring(FolderPath, 0, 1)), tolower(extract(@"(?i)\b([abd-z]):\\", 1, ProcessCommandLine)))
     | where isnotempty(Letter)

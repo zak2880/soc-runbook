@@ -31,6 +31,8 @@ let T0 = datetime(PASTE_TIME_UTC);
 let Device = "HOSTNAME";
 // OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
 let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = User == strcat("USER", "NAME");
 let Before = 4h;
 let After = 24h;
 // How far before the window to look for the mount that gave a drive its letter
@@ -49,7 +51,7 @@ let SyncClients = dynamic(["\\Microsoft OneDrive\\", "\\Microsoft\\OneDrive\\", 
 let Commands = DeviceProcessEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
-| where User == "USERNAME" or AccountName =~ User
+| where AllUsers or AccountName =~ User
 | extend Hit = case(
     ((FileName in~ (ArchiveTools) or ProcessVersionInfoOriginalFileName in~ (ArchiveTools)) and ProcessCommandLine matches regex @"(?i)\s[am]\s")
         or ProcessCommandLine has_any ("Compress-Archive", "CreateFromDirectory")
@@ -73,7 +75,7 @@ let ArchiveFiles = DeviceFileEvents
 | where FolderPath has_any (Staging)
 | where FileName matches regex @"(?i)\.(zip|7z|rar|tar|gz|tgz|cab)(\.\d{3})?$"
 | where isempty(FileOriginUrl) and isempty(FileOriginReferrerUrl) and InitiatingProcessFileName !in~ (Browsers)
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | project Timestamp, Stage = "Exfiltration", Activity = strcat("Archive written to a staging path | ", tostring(FileSize), " bytes"), DeviceName,
     AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
     CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceFileEvents";
@@ -83,7 +85,7 @@ let Connections = DeviceNetworkEvents
 | where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed", "ConnectionFound")
 | where RemoteIPType in ("Public", "FourToSixMapping")
 | where isnotempty(RemoteUrl)
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | extend Drop = RemoteUrl has_any (DropServices)
 | extend Storage = RemoteUrl has_any (StorageServices) or (RemoteUrl has "amazonaws.com" and RemoteUrl has "s3")
 | extend IsBrowser = InitiatingProcessFileName in~ (Browsers)
@@ -115,7 +117,7 @@ let UsbWrites = Drives
     | where Timestamp between ((T0 - Before) .. (T0 + After))
     | where DeviceName startswith Device
     | where ActionType in ("FileCreated", "FileRenamed")
-    | where User == "USERNAME" or InitiatingProcessAccountName =~ User
+    | where AllUsers or InitiatingProcessAccountName =~ User
     | where FolderPath matches regex @"^[A-Za-z]:"
     | extend Letter = tolower(substring(FolderPath, 0, 1))
     | project Timestamp, DeviceId, DeviceName, Letter, FolderPath, FileSize, InitiatingProcessAccountName, InitiatingProcessFileName,

@@ -14,7 +14,7 @@ For each query:
 1. List each table, each column with its table, and each literal value compared with `ActionType` or another fixed-value column.
 2. Compare the columns with [reference/table-columns.md](reference/table-columns.md). It is a dated copy of Microsoft Learn. If a name is missing there, open the live page before you report a fault.
 3. Trace renamed columns. After `project`, `summarize` or a `let`, only the new names exist.
-4. Check types. `AdditionalFields` is a string, ports are integers, and process IDs are long.
+4. Check types. `AdditionalFields` is a string in the Device, Email and Alert tables but dynamic in `CloudAppEvents` and `IdentityLogonEvents`, ports are integers, and process IDs are long.
 5. For each ActionType or fixed value, search Microsoft Learn for the exact spelling.
 6. Give one status to each name:
    - **CONFIRMED**: a Learn page shows it. Give the URL.

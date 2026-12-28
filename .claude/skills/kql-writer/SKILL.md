@@ -38,9 +38,9 @@ Read `repo-contract.md`, `kql/README.md` and one query in the target folder firs
 
 **Union alignment.** Project the same column names, types and order in every leg. A type mismatch creates two columns, such as `Port_long` and `Port_int`. Cast with `tostring()`. Use `""` for a string that a leg does not have.
 
-**Dynamic parsing.** `AdditionalFields` is a string. Filter first, then use `parse_json()` once in an `extend`, then cast each value: `tostring(Info.DriveLetter)`. Keys often have no published list, so add a VERIFY line.
+**Dynamic parsing.** `AdditionalFields` is a string in the Defender XDR Device, Email and Alert tables, and dynamic in `CloudAppEvents` and `IdentityLogonEvents`. Use `tostring()` before you mix it with strings. Filter first, then use `parse_json()` once in an `extend`, then cast each value: `tostring(Info.DriveLetter)`. Keys often have no published list, so add a VERIFY line.
 
-**Null handling.** An empty string is not null: test strings with `isempty()` and `isnotempty()`. Other types use `isnull()`. A comparison with null is not true, so the row is dropped without a warning. `SHA256` is often empty; project `SHA1` too. In `strcat()`, an empty value leaves stray separators; use `iff()` where it matters.
+**Null handling.** An empty string is not null: test strings with `isempty()` and `isnotempty()`. Other types use `isnull()`. With a null value, `==`, `<` and `>` drop the row without a warning, but `!=` against a non-null value keeps it. Test with `isnull()` first. `SHA256` is often empty; project `SHA1` too. In `strcat()`, an empty value leaves stray separators; use `iff()` where it matters.
 
 **Joins on empty keys.** Two empty strings match. Filter out empty keys before a join on a hash, URL or account.
 

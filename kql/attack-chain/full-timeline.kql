@@ -36,6 +36,8 @@ let T0 = datetime(PASTE_TIME_UTC);
 let Device = "HOSTNAME";
 // OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
 let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = User == strcat("USER", "NAME");
 // OPTIONAL: UPN / mail address (e.g. jsmith@example.com); leave as the placeholder to skip the email and click rows
 let Upn = "PASTE_UPN_HERE";
 let Before = 24h;
@@ -66,7 +68,7 @@ let StorageServices = dynamic(["onedrive.live.com", "1drv.ms", "sharepoint.com",
 let SyncClients = dynamic(["\\Microsoft OneDrive\\", "\\Microsoft\\OneDrive\\", "\\Microsoft Office\\", "\\Dropbox\\Client\\", "\\Windows Defender"]);
 let Mail = EmailEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
-| where Upn != "PASTE_UPN_HERE" and RecipientEmailAddress =~ Upn
+| where Upn has "@" and RecipientEmailAddress =~ Upn
 | where DeliveryAction != "Blocked"
 | where AttachmentCount > 0 or UrlCount > 0
 | summarize arg_min(Timestamp, *) by NetworkMessageId
@@ -76,7 +78,7 @@ let Mail = EmailEvents
     CommandLine = "", FilePath = "", NetworkDestination = "", SourceTable = "EmailEvents";
 let Clicks = UrlClickEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
-| where Upn != "PASTE_UPN_HERE" and AccountUpn =~ Upn
+| where Upn has "@" and AccountUpn =~ Upn
 | project Timestamp, Stage = "Origin", Activity = strcat("URL click in ", Workload, ": ", ActionType, iff(IsClickedThrough == true, ", user clicked through the warning", "")), DeviceName = "",
     AccountName = AccountUpn, ProcessName = "", ParentProcess = "",
     CommandLine = "", FilePath = "", NetworkDestination = Url, SourceTable = "UrlClickEvents";
@@ -84,7 +86,7 @@ let UrlOpened = DeviceEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
 | where ActionType == "BrowserLaunchedToOpenUrl" and isnotempty(RemoteUrl)
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | project Timestamp, Stage = "Origin", Activity = strcat("URL opened in the browser from ", InitiatingProcessFileName), DeviceName,
     AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
     CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = RemoteUrl, SourceTable = "DeviceEvents";
@@ -105,7 +107,7 @@ let Drives = MountEvents
 let Processes = DeviceProcessEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
-| where User == "USERNAME" or AccountName =~ User
+| where AllUsers or AccountName =~ User
 | extend IsLolbin = FileName in~ (ScriptLolbins) or ProcessVersionInfoOriginalFileName in~ (ScriptLolbins)
 | extend Hit = case(
     ((FileName in~ (ArchiveTools) or ProcessVersionInfoOriginalFileName in~ (ArchiveTools)) and ProcessCommandLine matches regex @"(?i)\s[am]\s")
@@ -141,7 +143,7 @@ let Files = DeviceFileEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
 | where ActionType in ("FileCreated", "FileRenamed")
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | extend WebOrigin = isnotempty(FileOriginUrl) or isnotempty(FileOriginReferrerUrl)
 | extend Hit = case(
     FolderPath has "Start Menu\\Programs\\Startup" and FileName !~ "desktop.ini", "Persistence|File in a Startup folder",
@@ -163,7 +165,7 @@ let UsbWrites = Drives
     | where Timestamp between ((T0 - Before) .. (T0 + After))
     | where DeviceName startswith Device
     | where ActionType in ("FileCreated", "FileRenamed")
-    | where User == "USERNAME" or InitiatingProcessAccountName =~ User
+    | where AllUsers or InitiatingProcessAccountName =~ User
     | where FolderPath matches regex @"^[A-Za-z]:"
     | extend Letter = tolower(substring(FolderPath, 0, 1))
     | project Timestamp, DeviceId, DeviceName, Letter, FolderPath, FileSize, InitiatingProcessAccountName, InitiatingProcessFileName,
@@ -180,7 +182,7 @@ let Registry = DeviceRegistryEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
 | where ActionType == "RegistryValueSet"
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | where RegistryKey has_any ("CurrentVersion\\Run", "CurrentVersion\\RunOnce", "CurrentVersion\\RunOnceEx", "Policies\\Explorer\\Run")
     or (RegistryKey has "CurrentVersion\\Winlogon" and RegistryValueName in~ ("Shell", "Userinit"))
     or (RegistryKey has_any ("Explorer\\User Shell Folders", "Explorer\\Shell Folders") and RegistryValueName in~ ("Startup", "Common Startup"))
@@ -193,7 +195,7 @@ let Events = DeviceEvents
 | where ActionType in ("ServiceInstalled", "ScheduledTaskCreated", "WmiBindEventFilterToConsumer")
 | extend Info = parse_json(AdditionalFields)
 | extend Name = case(ActionType == "ServiceInstalled", tostring(Info.ServiceName), ActionType == "ScheduledTaskCreated", tostring(Info.TaskName), "")
-| project Timestamp, Stage = "Persistence", Activity = strcat(ActionType, " | ", iff(isnotempty(Name), Name, tostring(AdditionalFields))), DeviceName,
+| project Timestamp, Stage = "Persistence", Activity = strcat(ActionType, " | ", Name, " | ", tostring(AdditionalFields)), DeviceName,
     AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
     CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceEvents";
 let Network = DeviceNetworkEvents
@@ -201,7 +203,7 @@ let Network = DeviceNetworkEvents
 | where DeviceName startswith Device
 | where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed", "ConnectionFound")
 | where RemoteIPType in ("Public", "FourToSixMapping")
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | extend Drop = RemoteUrl has_any (DropServices)
 | extend Storage = RemoteUrl has_any (StorageServices) or (RemoteUrl has "amazonaws.com" and RemoteUrl has "s3")
 | extend Hit = case(

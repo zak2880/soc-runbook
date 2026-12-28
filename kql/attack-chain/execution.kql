@@ -31,6 +31,8 @@ let T0 = datetime(PASTE_TIME_UTC);
 let Device = "HOSTNAME";
 // OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
 let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = User == strcat("USER", "NAME");
 let Before = 4h;
 let After = 4h;
 let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
@@ -56,11 +58,11 @@ let Landed = DeviceFileEvents
 let Proc = DeviceProcessEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
-| where User == "USERNAME" or AccountName =~ User
+| where AllUsers or AccountName =~ User
 | project Timestamp, DeviceId, DeviceName, AccountName, FileName, FolderPath, SHA1, ProcessId, ProcessCreationTime, ProcessCommandLine,
     InitiatingProcessFileName, OriginalName = ProcessVersionInfoOriginalFileName;
 let Linked = Proc
-| extend UsedPath = extract(@"(?i)\b([a-z]:\\[^""<>|*?:/]+?\.(?:ps1|psm1|bat|cmd|js|jse|vbs|vbe|wsf|hta|chm|dll|ocx|cpl|xll|msi|lnk|jar|docm|docx?|dotm|xlsm|xlsb|xlsx?|xlam|pptm|pptx?|rtf|pdf|one|html?|svg|zip|rar|7z))\b", 1, ProcessCommandLine)
+| extend UsedPath = extract(@"(?i)\b([a-z]:\\[^""<>|*?:/]+?\.(?:ps1|psm1|bat|cmd|js|jse|vbs|vbe|wsf|hta|chm|dll|ocx|cpl|xll|msi|lnk|jar|docm|docx?|dotm|xlsm|xlsb|xlsx?|xlam|pptm|pptx?|rtf|pdf|one|html?|svg|zip|rar|7z))(?:[""'\s,;)&|<>]|$)", 1, ProcessCommandLine)
 | project ProcTime = Timestamp, DeviceId, ProcessId, ProcessCreationTime,
     Keys = pack_array(iff(FolderPath startswith "C:\\Windows\\", "", tolower(SHA1)), tolower(FolderPath), tolower(UsedPath))
 | mv-expand Key = Keys to typeof(string)

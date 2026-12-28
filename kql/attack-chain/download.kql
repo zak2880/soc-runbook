@@ -25,6 +25,8 @@ let T0 = datetime(PASTE_TIME_UTC);
 let Device = "HOSTNAME";
 // OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
 let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = User == strcat("USER", "NAME");
 let Before = 4h;
 let After = 1h;
 let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
@@ -38,7 +40,7 @@ DeviceFileEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
 | where DeviceName startswith Device
 | where ActionType in ("FileCreated", "FileRenamed")
-| where User == "USERNAME" or InitiatingProcessAccountName =~ User
+| where AllUsers or InitiatingProcessAccountName =~ User
 | where FileName !startswith "__PSScriptPolicyTest_"
 | extend WebOrigin = isnotempty(FileOriginUrl) or isnotempty(FileOriginReferrerUrl)
 | extend Risky = FileName matches regex @"(?i)\.(msi|msix|docm|dotm|xlsm|xlam|xll|pptm|one|iso|img|vhd|vhdx|lnk|url|hta|chm|js|jse|vbs|vbe|wsf|ps1|bat|cmd|scr|com|dll|exe|jar|zip|rar|7z|cab|html|htm|svg)$"
