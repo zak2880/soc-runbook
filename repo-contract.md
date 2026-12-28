@@ -21,6 +21,7 @@ Built for daily use as an L2 CSOC Analyst. Queries are written against:
 - `DeviceLogonEvents`
 - `DeviceEvents`
 - `AADSignInEventsBeta`
+- `EmailEvents`, `EmailAttachmentInfo`, `EmailUrlInfo` and `UrlClickEvents` (need Defender for Office 365; `UrlClickEvents` needs Safe Links)
 
 All tables are standard Microsoft Defender XDR / Sentinel Advanced Hunting schema.
 
@@ -35,6 +36,7 @@ All tables are standard Microsoft Defender XDR / Sentinel Advanced Hunting schem
 
 ```
 soc-runbook/
+├── .claude/            Claude Code agent team (agents and skills)
 ├── docs/               Investigation guides (markdown)
 ├── kql/                KQL query library, organised by investigation area
 │   ├── process/        Process and LOLBin queries
@@ -44,6 +46,7 @@ soc-runbook/
 │   ├── identity/       Credential access and lateral movement
 │   ├── ransomware/     Ransomware-specific detection
 │   ├── exfiltration/   Data staging and exfiltration
+│   ├── attack-chain/   Stage-by-stage investigation and full timeline
 │   └── triage/         Post-alert quick checks
 ├── scripts/            Utility scripts (KQL smoke test runner)
 ├── tests/kql-smoke/    .NET KQL syntax validation harness

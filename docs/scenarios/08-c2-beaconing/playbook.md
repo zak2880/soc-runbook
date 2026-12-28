@@ -76,7 +76,7 @@ If you don't hold the rights for a step here, request it from the customer's IT 
 
 ## 3. Investigate
 
-11. **Trace the process chain and how the implant arrived** in the Attack story and the Device timeline ([process guide](../02-suspicious-process/investigation.md)). Check the implant file's creation event for `FileOriginUrl` ([how did it arrive](../01-malware-alert/investigation.md#step-4--check-for-spread)). For an RMM tool, record when and by which account it was installed.
+11. **Trace the process chain and how the implant arrived** in the Attack story and the Device timeline ([process guide](../02-suspicious-process/investigation.md)). Check the implant file's creation event for `FileOriginUrl` ([how did it arrive](../01-malware-alert/investigation.md#step-4--check-for-spread)). For an RMM tool, record when and by which account it was installed. To work back from the implant to how it got there, use the [attack-chain walkthrough](../../reference/attack-chain-walkthrough.md).
     - Expect: the delivery vector recorded, and each process in the chain recorded with its SHA1.
     - If a script host, LOLBin or unknown binary is in the chain: it is in scope. Record it and its SHA1.
     - If an RMM tool was installed outside a change record: escalate (an RMM tool that isn't on the customer's approved list, or was installed outside a change record).

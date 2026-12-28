@@ -95,7 +95,7 @@ Do step 11 when an account was used to get in (RDP, VPN, a sign-in the user does
 
 Do every step whose vector is still possible, and change nothing yet. A proven vector rules out the rest: a confirmed RDP brute force needs only steps 12, 18, 19 and 21, so you reach the persistence check (step 23) quickly. If you don't hold the rights for a step here (Explorer, Entra sign-in logs), request it from the customer's IT contact, record the time of the request, and continue with the steps you can do.
 
-12. **Trace back to T0** ([investigation, Steps 1 and 2](investigation.md#tracing-back-to-t0)): the Device timeline from the alert backwards, and the files query.
+12. **Trace back to T0** ([investigation, Steps 1 and 2](investigation.md#tracing-back-to-t0)): the Device timeline from the alert backwards, and the files query. To work back stage by stage, use the [attack-chain walkthrough](../../reference/attack-chain-walkthrough.md).
     - Expect: each event from the first one to the alert recorded, with path, SHA1 and command line.
     - If a command line is encoded (`-enc`): decode it with step 6 of the [suspicious process playbook](../02-suspicious-process/playbook.md). If it can't be decoded to readable text: escalate (encoded content that can't be decoded to readable text).
     - If you find an earlier event: move T0, record it, and rerun the query.

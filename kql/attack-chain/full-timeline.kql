@@ -18,7 +18,7 @@
 // User hides SYSTEM, service and other accounts, including malware that gained SYSTEM. USB mounts, services, tasks and WMI ignore User
 // KnownPerUser and SyncClients paths are skipped, as in the stage files. After you check an app in the environment, add its
 // folder to KnownPerUser to reduce noise
-// Benign causes: updaters, installers, administrator scripts, normal downloads. A busy device gives many rows: shorten Before and After
+// Benign causes: OneDrive and other per-user DLL registration, updaters, installers, administrator scripts, normal downloads. A busy device gives many rows: shorten Before and After
 // Cannot show: shells started from Explorer with a plain command line, in-memory activity, C2 inside a browser, bytes sent,
 // script hosts started by cmd.exe or PowerShell when no other check matches, drives mounted before MountLookback, a drive letter
 // reused by another drive (its files count as USB)

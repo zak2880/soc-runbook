@@ -68,7 +68,7 @@ If you don't hold the Live Response role, request it from the customer's IT cont
    - If Live Response isn't available (not enabled, no role, session fails): record why and use the package.
    - Any other unexplained entry: add it to the list and record it in step 10.
 
-9. **Run the queries with T0** ([KQL queries](investigation.md#kql-queries)); replace `PASTE_TIME_UTC` and `HOSTNAME` in each. Run keys, scheduled tasks, services, WMI and startup folders. Then check the other autostart keys and the three Winlogon values ([Registry Run keys](investigation.md#registry-run-keys), [Winlogon](investigation.md#winlogon)).
+9. **Run the queries with T0** ([KQL queries](investigation.md#kql-queries)); replace `PASTE_TIME_UTC` and `HOSTNAME` in each. Run keys, scheduled tasks, services, WMI and startup folders. Then check the other autostart keys and the three Winlogon values ([Registry Run keys](investigation.md#registry-run-keys), [Winlogon](investigation.md#winlogon)). For Startup folder files and location changes alongside the other methods, also run [attack-chain persistence.kql](../../../kql/attack-chain/persistence.kql).
    - Expect: only items already on your list.
    - An empty result is not a clean result ([What the queries don't show](investigation.md#what-the-queries-dont-show)). If the services query has no rows: run the check in its VERIFY note, and record "services not covered by telemetry" if this device has none in 30 days.
    - New items: add them and record them in step 10.

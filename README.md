@@ -34,6 +34,7 @@ Each scenario folder contains an **investigation guide** (what to look for, how 
 | [Escalation triggers](docs/reference/escalation-triggers.md) | When to stop investigating and escalate — severity guide |
 | [Common false positives](docs/reference/common-false-positives.md) | Benign activity that pattern-matches to malicious behaviour — FP confirmation and closure |
 | [Threat intel enrichment](docs/reference/threat-intel-enrichment.md) | VirusTotal, AbuseIPDB, Shodan, URLScan, Defender TI |
+| [Attack-chain walkthrough](docs/reference/attack-chain-walkthrough.md) | Working back from an alert to the origin, then forwards to exfiltration |
 | [KQL validation](docs/reference/kql-validation.md) | Running the syntax checker, adding new queries |
 
 ---
@@ -51,6 +52,7 @@ Full index with MITRE mappings in [kql/README.md](kql/README.md).
 | [kql/identity/](kql/identity/) | lsass access, lateral movement, new accounts, Entra ID anomalies |
 | [kql/ransomware/](kql/ransomware/) | VSS deletion, mass renames, Defender disabled, log clearing |
 | [kql/exfiltration/](kql/exfiltration/) | Archive staging, upload tools, file-drop and webhook services, firewall volume, USB, mailbox forwarding rules |
+| [kql/attack-chain/](kql/attack-chain/) | Origin, download, execution, persistence, C2, exfiltration and a full timeline for one device and user |
 | [kql/triage/](kql/triage/) | Post-alert quick check on one device (TI file / network match) |
 
 ---
@@ -72,7 +74,13 @@ Defender/EDR tampered or killed
 
 ## MITRE ATT&CK coverage
 
-Full technique mapping in [MITRE-mapping.md](MITRE-mapping.md), against ATT&CK v20.0 (Enterprise): 68 technique and sub-technique IDs across 13 tactics. 39 have a `.kql` query, 8 have investigation guidance only, and 21 are listed as gaps.
+Full technique mapping in [MITRE-mapping.md](MITRE-mapping.md), against ATT&CK v20.0 (Enterprise): 90 technique and sub-technique IDs across 13 tactics. 66 have a `.kql` query, 6 have investigation guidance only, and 18 are listed as gaps.
+
+---
+
+## Agent team
+
+A Claude Code agent team that drafts and reviews queries lives in [.claude/](.claude/): agents in `.claude/agents/`, one skill each in `.claude/skills/`.
 
 ---
 

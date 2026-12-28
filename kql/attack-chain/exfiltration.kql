@@ -4,7 +4,7 @@
 // Stage labels are a guide for the analyst, not proof of cause
 // Adds: archives, tools, connections and USB copies in one time order, so an archive followed by a transfer is easy to see. Archives with a
 // web origin or written by a browser are left out, because they arrived rather than left
-// For detail use exfiltration/archive-staging.kql, exfil-tools-and-cli.kql (cloud command lines), exfil-services-and-webhooks.kql
+// For detail use exfiltration/archive-staging.kql, exfil-tools-and-cli.kql (cloud command lines, curl POST with inline data), exfil-services-and-webhooks.kql
 // (webhooks, paste, tunnels), usb-removable-media.kql (each file) and network/lots-exfiltration-via-cloud.kql
 // Needs: DeviceProcessEvents, DeviceFileEvents, DeviceNetworkEvents, DeviceEvents (Defender for Endpoint)
 // A connection row does not show that data left: it can be a download (check the stage and command line), and the tables hold no byte

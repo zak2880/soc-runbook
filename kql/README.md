@@ -7,7 +7,9 @@ All queries are syntax-checked by the harness in `tests/kql-smoke/`. See [docs/r
 Replace placeholders before running:
 
 - `HOSTNAME` — the **short** device name (e.g. `PC01`). Queries match it with `DeviceName startswith "HOSTNAME"`, which is case-insensitive and also matches the FQDN that `DeviceName` stores. It also matches longer names that share the prefix (`PC01` matches `PC010`), so check `DeviceName` in the results.
-- `USERNAME` — the SAM account name (e.g. `jsmith`), not the UPN.
+- `USERNAME` — the SAM account name (e.g. `jsmith`), not the UPN. In [attack-chain/](#attack-chain) it is optional: leave it as `USERNAME` to include every account.
+- `PASTE_UPN_HERE` — optional, used by [attack-chain/origin.kql](attack-chain/origin.kql) and [attack-chain/full-timeline.kql](attack-chain/full-timeline.kql): the user's UPN or mail address (e.g. `jsmith@example.com`). Leave it to skip the email and click rows.
+- `Before` / `After` — in [attack-chain/](#attack-chain), how far either side of `T0` to search. Each file has its own defaults; change them as needed.
 - `PASTE_SHA1_HERE` / `PASTE_SHA256_HERE` — file hashes. SHA256 is often empty in Defender tables; paste SHA1 too.
 - `IOC` — optional, used only by [triage/post-alert-quick-triage.kql](triage/post-alert-quick-triage.kql): the IP, domain, URL fragment, file name or SHA1 from the alert. Leave it as `PASTE_IOC_HERE` to skip the indicator rows.
 - `T0` — the incident time in UTC, on the line under `// REPLACE: incident time`. Both the `.kql` files and the copies embedded in `docs/` use `datetime(PASTE_TIME_UTC)`, which fails to parse until replaced. For a routine hunt, set `T0` to `now()`.
@@ -97,6 +99,22 @@ Each query's second header line says where it runs (`// Runs in:`). Defender tab
 | [firewall-large-outbound-transfer.kql](exfiltration/firewall-large-outbound-transfer.kql) | Megabytes sent from a device's IPs to public destinations, from firewall logs (Sentinel) | T1041, T1048 |
 | [usb-removable-media.kql](exfiltration/usb-removable-media.kql) | USB mounts and file writes to the mounted drive letters | T1052.001 |
 | [m365-mailbox-forwarding-rules.kql](exfiltration/m365-mailbox-forwarding-rules.kql) | Inbox rules (OWA, PowerShell and Outlook client), transport rules and mailbox settings that forward, redirect or hide mail; added mailbox permissions (Sentinel) | T1114.003, T1564.008, T1098.002 |
+
+---
+
+## attack-chain/
+
+One query per stage for one device and user around `T0`, plus a full timeline. Stage labels are a guide for the analyst, not proof of cause. How to use them: [attack-chain walkthrough](../docs/reference/attack-chain-walkthrough.md).
+
+| File | What it detects | MITRE |
+|------|----------------|-------|
+| [origin.kql](attack-chain/origin.kql) | Delivered email, Safe Links clicks, mail-client files, web download sources, URLs opened from apps and USB use | T1566.001, T1566.002, T1204.001, T1091 |
+| [download.kql](attack-chain/download.kql) | Files with a web origin, and risky file types written by browsers, mail clients, script hosts, downloaders or unpackers | T1105, T1553.005 |
+| [execution.kql](attack-chain/execution.kql) | Processes that run a recently written file, or start in a suspicious way | T1204.002, T1553.005, T1218.003, T1218.004, T1218.005, T1218.007, T1218.010, T1218.011 |
+| [persistence.kql](attack-chain/persistence.kql) | Startup folders, Run keys, Winlogon, scheduled tasks, services and WMI subscriptions | T1547.001, T1547.004, T1053.005, T1543.003, T1546.003 |
+| [c2.kql](attack-chain/c2.kql) | First public connection of each suspicious process to each destination and port | T1071.001, T1102, T1571 |
+| [exfiltration.kql](attack-chain/exfiltration.kql) | Archives, transfer tools, uploads, file-drop and storage connections, and USB writes in time order | T1560.001, T1074.001, T1048, T1567.002, T1052.001 |
+| [full-timeline.kql](attack-chain/full-timeline.kql) | One stage-labelled timeline from origin to exfiltration, with stronger conditions than the stage files | n/a (triage) |
 
 ---
 
