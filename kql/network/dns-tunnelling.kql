@@ -1,19 +1,88 @@
-// DNS beaconing / tunnelling detection
+// DNS beaconing / tunnelling detection — many different long names under one parent domain
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
 // MITRE: T1071.004
-// Hunts for DNS queries with base64-encoded subdomains — sign of DNS-based C2 or exfil
-// High UniqueSubs + high QueryCount = data chunked and exfiltrated via DNS
+// Detects: one device that looks up many unique subdomains of one parent domain. A tunnel puts its data in the name, so each name is new
+// Text left of the parent domain is read as a whole, so data split over several labels counts once per name. Hex, base32, base64 and any
+// other text all count; Encodings only describes what the names look like, it does not filter
+// Needs: DnsConnectionInspected rows. Without them only port 53 rows that have a RemoteUrl are read, and those seldom hold the query name
+// One row per device and parent domain. UniqueSubs is an estimate (dcount). DnsRows and OtherPort53Rows are separate, because one lookup
+// can appear as both. Sort by UniqueSubs, then look for encoded text, TXT or NULL types and a parent domain that you do not know
+// Estate-wide hunt: set Device to "" and shorten Before and After first (start with 1h)
+// MinChars 12: characters left of the parent domain, without dots. MinUniqueSubs 30: about 1 KB of data at 30 characters a name.
+// Both are starting points, not measured values. For one suspect device try MinUniqueSubs 10
+// Benign causes: CDN and cloud host names (cloudfront.net, akamaiedge.net, amazonaws.com, windows.net); security products that send a hash
+// or a reputation lookup in the name; DNS blocklist lookups by mail servers; telemetry and ad domains; your own Active Directory domain.
+// Add a domain that you have checked to IgnoreParents. A domain name alone is not proof that it is safe: tunnels can use cloud domains
+// Reverse lookups (in-addr.arpa, ip6.arpa) are removed by IgnoreParents: they are long and unique by design
+// Parent domain: the last two labels, or three when the end is in the suffix lists (co.uk, com.au). KQL has no public suffix list, so:
+//   a suffix that is not listed (such as city.kawasaki.jp) groups unrelated domains together, which can add false rows;
+//   a hosting domain (such as github.io or workers.dev) is one parent for all its customers;
+//   a normal domain with a listed name (such as co.xx where people register directly under .xx) is split, and a tunnel on it can be missed
+// Cannot show: DNS over HTTPS or TLS; names shorter than MinChars; slow tunnels below MinUniqueSubs; names spread over many parent domains;
+// the process: DnsConnectionInspected rows do not hold one, so Processes comes from OtherPort53Rows only and is usually empty. On a DNS
+// server the rows describe lookups for its clients: find the client in the DNS server log
+// VERIFY: ActionType DnsConnectionInspected and its AdditionalFields keys query and qtype_name are not on Microsoft Learn. They come from
+// the Microsoft Defender for Endpoint blog "Enrich your advanced hunting experience using network layer signals from Zeek"; check with
+//   DeviceNetworkEvents | where Timestamp > ago(1d) | where ActionType == "DnsConnectionInspected" | take 5 | project AdditionalFields
 // Ref: docs/scenarios/08-c2-beaconing/investigation.md, docs/scenarios/03-suspicious-network-activity/investigation.md
 
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive. Set to "" for every device
+let Device = "HOSTNAME";
+let Before = 24h;
+let After = 24h;
+let MinChars = 12;
+let MinUniqueSubs = 30;
+// Lower case, without a dot at the start or end
+let IgnoreParents = dynamic(["in-addr.arpa", "ip6.arpa"]);
+// Second-level names that registries use in many countries; they count only before a two-letter country code
+let CommonSecondLevel = dynamic(["co", "com", "net", "org", "gov", "edu", "ac", "mil"]);
+let OtherSuffixes = dynamic(["me.uk", "ltd.uk", "plc.uk", "nhs.uk", "police.uk", "sch.uk", "ne.jp", "or.jp", "go.jp", "ad.jp", "ed.jp",
+    "gr.jp", "lg.jp", "or.kr", "go.kr", "re.kr", "pe.kr", "id.au", "asn.au", "govt.nz", "gen.nz", "geek.nz", "school.nz", "gob.mx",
+    "gob.es", "nom.es", "gob.ar", "gob.cl", "gob.pe", "gouv.fr", "nom.br", "eng.br", "adv.br", "blog.br", "gen.in", "firm.in", "ind.in",
+    "nic.in", "res.in", "gen.tr", "bel.tr", "web.tr", "web.za", "nom.za", "in.th", "or.th", "go.th", "web.id", "or.id", "go.id", "idv.tw"]);
 DeviceNetworkEvents
-| where TimeGenerated > ago(24h)
-| where RemotePort == 53
-| extend Subdomain = tostring(split(RemoteUrl, ".")[0])
-| where strlen(Subdomain) > 12
-| where Subdomain matches regex @"^[A-Za-z0-9+/=_-]{12,}$"
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "DnsConnectionInspected" or (RemotePort == 53 and isnotempty(RemoteUrl))
+| extend Fields = parse_json(AdditionalFields)
+// RemoteUrl can be a full URL: keep the host only. A query name is used as it is, because a tunnel can put "/" in it
+| extend QueryName = tostring(Fields.query), QueryType = tostring(Fields.qtype_name),
+    UrlHost = extract(@"^\s*(?:[a-z][a-z0-9+.\-]*://)?(?:[^/@]*@)?([^/:?#]+)", 1, tolower(RemoteUrl))
+// DNS names ignore case, and can end with a dot
+| extend Name = trim(@"[\s.]+", tolower(iff(isnotempty(QueryName), QueryName, UrlHost)))
+| where strlen(Name) > MinChars and Name contains "." and not(Name matches regex @"^[0-9.]+$")
+| extend Labels = split(Name, ".")
+| extend LabelCount = array_length(Labels)
+| extend LastTwo = strcat(tostring(Labels[LabelCount - 2]), ".", tostring(Labels[LabelCount - 1]))
+| extend ParentLabels = iff((strlen(tostring(Labels[LabelCount - 1])) == 2 and tostring(Labels[LabelCount - 2]) in (CommonSecondLevel))
+    or LastTwo in (OtherSuffixes), 3, 2)
+| where LabelCount > ParentLabels
+| extend ParentDomain = iff(ParentLabels == 3, strcat(tostring(Labels[LabelCount - 3]), ".", LastTwo), LastTwo)
+| where ParentDomain !in (IgnoreParents)
+| extend Sub = substring(Name, 0, strlen(Name) - strlen(ParentDomain) - 1)
+| extend Text = replace_string(Sub, ".", "")
+| where strlen(Text) >= MinChars
+// Hex can follow a plain label such as "www", or be split over several labels; base32 uses a-z and 2-7
+| extend Encoding = case(
+    Text matches regex @"^[0-9a-f]+$" or Sub matches regex @"(^|\.)([0-9a-f]{12,}|[0-9a-f]{6,}(\.[0-9a-f]{6,})+)(\.|$)", "hex",
+    Text matches regex @"^[a-z2-7]+=*$" and Text matches regex @"[2-7]", "base32",
+    Text matches regex @"^[a-z0-9+/=_\-]+$" and Text matches regex @"[0-9]", "base64 or mixed",
+    "text or other")
 | summarize
-    QueryCount = count(),
-    UniqueSubs = dcount(Subdomain),
-    Samples = make_set(Subdomain, 5)
-    by DeviceName, RemoteUrl, InitiatingProcessFileName
-| where QueryCount > 5
-| order by QueryCount desc
+    UniqueSubs = dcount(Sub),
+    UniqueEncodedSubs = dcountif(Sub, Encoding != "text or other"),
+    AvgChars = round(avg(strlen(Text)), 0),
+    DnsRows = countif(ActionType == "DnsConnectionInspected"),
+    OtherPort53Rows = countif(ActionType != "DnsConnectionInspected"),
+    FirstSeen = min(Timestamp),
+    LastSeen = max(Timestamp),
+    Encodings = make_set(Encoding, 4),
+    QueryTypes = make_set_if(QueryType, isnotempty(QueryType), 10),
+    Samples = make_set(Name, 5),
+    DnsServers = make_set_if(RemoteIP, isnotempty(RemoteIP), 5),
+    Processes = make_set_if(InitiatingProcessFileName, isnotempty(InitiatingProcessFileName), 5)
+    by DeviceId, DeviceName, ParentDomain
+| where UniqueSubs >= MinUniqueSubs
+| order by UniqueSubs desc

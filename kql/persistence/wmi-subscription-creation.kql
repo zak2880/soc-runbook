@@ -5,8 +5,9 @@
 // Does not appear in normal startup tools — requires specific hunting
 // Replace HOSTNAME with the short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
 // Window: T0-14d to T0+2d. Advanced Hunting holds 30 days of native data; older needs Sentinel retention
-// VERIFY: these ActionType names are not on Microsoft Learn; community queries use
-// WmiBindEventFilterToConsumer. Check what the tenant emits before relying on an empty result:
+// VERIFY: these ActionType names are not on Microsoft Learn. WmiBindEventFilterToConsumer is in Microsoft's Azure-Sentinel
+// GitHub hunting queries. No reliable source was found for WmiBindingCreated, WmiFilterCreated and WmiConsumerCreated, and none
+// shows that they are wrong, so they stay. Check what the tenant emits before relying on an empty result:
 // DeviceEvents | where Timestamp > ago(30d) | where ActionType startswith "Wmi" | distinct ActionType
 // Ref: docs/scenarios/04-persistence-detected/investigation.md
 
@@ -15,6 +16,7 @@ let T0 = datetime(PASTE_TIME_UTC);
 DeviceEvents
 | where DeviceName startswith "HOSTNAME"
 | where ActionType in (
+    "WmiBindEventFilterToConsumer",
     "WmiBindingCreated",
     "WmiFilterCreated",
     "WmiConsumerCreated")

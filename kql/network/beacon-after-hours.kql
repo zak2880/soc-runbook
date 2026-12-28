@@ -1,18 +1,54 @@
 // C2 beaconing detection — after-hours outbound connections
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
 // MITRE: T1071.001
 // Beacons continue when the user is asleep; legitimate user-driven traffic does not
-// Window: 01:00–05:00 UTC — adjust for your customer timezone if needed
+// Window: 01:00–05:00 UTC, which is 01:00:00 to 04:59:59: 05:00 itself is outside. Change StartHour and EndHour to suit the customer
+// time zone. StartHour can be later than EndHour (22 and 4 is 22:00 to 04:00); Night is the date on which the window starts
+// One row per device and night, all destinations together. More than 10 connections is a reason to look, not proof: check Destinations
+// and Processes, then use beacon-interval-regularity.kql. A night at the edge of Before or After can be incomplete
+// Estate-wide hunt: set Device to "" and shorten Before first
+// External destinations only. By RemoteIPType (Learn gives examples of the values, not a full list):
+//   kept: Public, Teredo, FourToSixMapping (an IPv4 address written as ::ffff:x.x.x.x), and an empty type when RemoteIP is an IPv4 address
+//   removed: Private, Loopback, Reserved, Broadcast, any other value, and an empty type when RemoteIP is empty or IPv6
+//   then removed by address, whatever the type: private, carrier NAT (100.64.0.0/10), loopback, link-local, multicast, reserved, broadcast
+// So a beacon through a proxy with a private address, or to another internal device, does not show
+// Counts ConnectionSuccess, ConnectionFailed and ConnectionFound. Inbound rows, listening ports and protocol inspection rows are not
+// counted. ConnectionAttempt is left out: Learn describes it as a connection request seen by the network sensor, which can be inbound
+// Benign causes: updates, backup, cloud sync, monitoring and security agents, servers, night-shift users and other time zones
+// VERIFY: ActionTypes ConnectionFailed and ConnectionFound are not listed on Microsoft Learn; check with
+//   DeviceNetworkEvents | where Timestamp > ago(1d) | summarize count() by ActionType
 // Ref: docs/scenarios/08-c2-beaconing/investigation.md
 
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive. Set to "" for every device
+let Device = "HOSTNAME";
+let Before = 7d;
+let After = 1d;
+// UTC hours. StartHour is included, EndHour is not
+let StartHour = 1;
+let EndHour = 5;
+let NotExternal = dynamic(["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+    "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"]);
 DeviceNetworkEvents
-| where TimeGenerated > ago(7d)
-| where RemoteIPType != "Private"
-| extend HourUTC = hourofday(TimeGenerated)
-| where HourUTC between (1 .. 5)
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("ConnectionSuccess", "ConnectionFailed", "ConnectionFound")
+| where RemoteIPType in ("Public", "Teredo", "FourToSixMapping") or isempty(RemoteIPType)
+| extend HourUTC = hourofday(Timestamp)
+| where iff(StartHour < EndHour, HourUTC >= StartHour and HourUTC < EndHour, HourUTC >= StartHour or HourUTC < EndHour)
+| extend IPv4 = iff(RemoteIP startswith "::ffff:", substring(RemoteIP, 7), RemoteIP)
+| extend IsIPv4 = isnotnull(parse_ipv4(IPv4))
+| where IsIPv4 or isnotempty(RemoteIPType)
+| where iff(IsIPv4, ipv4_is_in_any_range(IPv4, NotExternal) == false,
+    // IPv6 addresses that start with fc, fd, fe or ff are private, link-local or multicast
+    isnotempty(RemoteIP) and not(RemoteIP matches regex @"(?i)^f[c-f]"))
 | summarize
     NightConns = count(),
-    Destinations = make_set(RemoteIP, 5),
+    DestinationCount = dcount(IPv4),
+    Destinations = make_set(IPv4, 5),
     Processes = make_set(InitiatingProcessFileName, 3)
-    by DeviceName, bin(TimeGenerated, 1d)
+    by DeviceId, DeviceName, Night = startofday(Timestamp - StartHour * 1h)
 | where NightConns > 10
+| project DeviceName, Night, NightConns, DestinationCount, Destinations, Processes
 | order by NightConns desc

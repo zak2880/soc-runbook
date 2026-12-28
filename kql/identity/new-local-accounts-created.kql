@@ -1,13 +1,47 @@
-// Identity — new local user accounts created on a device
-// MITRE: T1136.001
+// Identity — new local user accounts, and accounts added to the local Administrators group
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: T1136.001, T1098.007
 // Malware may create backdoor local admin accounts to maintain access after cleanup
-// Also check for accounts added to the local Administrators group
+// Two event types, in time order. Strongest sign: the same AccountSid is created and then added to Administrators
+// The group is found by its SID (S-1-5-32-544), which is the same in every Windows language. Additions to other groups are not shown
+// "group not recorded" means that the row has no group SID: check it by hand, it can be any group
+// AccountName can be empty on a group row: match AccountSid to the creation row, or look the SID up
+// Estate-wide hunt: set Device to "". On a domain controller the rows also cover domain accounts and the domain's built-in Administrators
+// Window: T0-7d to T0+2d. Advanced Hunting holds 30 days of native data; older needs Sentinel retention
+// Benign causes: device build and setup accounts, local admin password tools, helpdesk work, software that makes a service account
+// Cannot show: an existing account that was enabled or given a new password. The initiating process can be empty or a system process
+// VERIFY: ActionTypes UserAccountCreated and UserAccountAddedToLocalGroup are not on Microsoft Learn; both are in Microsoft's
+// Azure-Sentinel GitHub hunting queries. Check with
+//   DeviceEvents | where Timestamp > ago(30d) | where ActionType startswith "UserAccount" | summarize count() by ActionType
+// VERIFY: on group rows the AdditionalFields keys GroupSid, GroupName and MemberSid come from community queries. Some of them read the
+// account columns as the new member, others as the group; this query accepts both. Check with
+//   DeviceEvents | where Timestamp > ago(30d) | where ActionType == "UserAccountAddedToLocalGroup" | take 5
+//   | project AccountName, AccountSid, AdditionalFields
 // Ref: docs/scenarios/06-credential-compromise/investigation.md
 
-// New accounts created
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive. Set to "" for every device
+let Device = "HOSTNAME";
+let Before = 7d;
+let After = 2d;
+let AdministratorsSid = "S-1-5-32-544";
 DeviceEvents
-| where DeviceName == "HOSTNAME"
-| where ActionType == "UserAccountCreated"
-| where TimeGenerated > ago(7d)
-| project TimeGenerated, AccountName, InitiatingProcessFileName,
-    InitiatingProcessCommandLine
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("UserAccountCreated", "UserAccountAddedToLocalGroup")
+| extend Fields = parse_json(AdditionalFields), IsGroupRow = ActionType == "UserAccountAddedToLocalGroup"
+// Built-in groups have a SID that starts S-1-5-32-, so an AccountSid like that is the group and not the member
+| extend AccountIsGroup = IsGroupRow and AccountSid startswith "S-1-5-32-"
+| extend GroupSid = case(not(IsGroupRow), "", isnotempty(tostring(Fields.GroupSid)), tostring(Fields.GroupSid), AccountIsGroup, AccountSid, ""),
+    GroupName = case(not(IsGroupRow), "", isnotempty(tostring(Fields.GroupName)), tostring(Fields.GroupName), AccountIsGroup, AccountName, ""),
+    MemberSid = tostring(Fields.MemberSid)
+| where not(IsGroupRow) or GroupSid == AdministratorsSid or isempty(GroupSid)
+| extend Event = case(not(IsGroupRow), "account created",
+    GroupSid == AdministratorsSid, "added to local Administrators",
+    "added to a local group, group not recorded")
+| project Timestamp, DeviceName, Event,
+    AccountName = iff(AccountIsGroup or (IsGroupRow and isnotempty(MemberSid) and MemberSid != AccountSid), "", AccountName),
+    AccountSid = case(IsGroupRow and isnotempty(MemberSid), MemberSid, AccountIsGroup, "", AccountSid),
+    GroupName, GroupSid, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, AdditionalFields
+| order by Timestamp asc
