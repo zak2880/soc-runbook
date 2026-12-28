@@ -79,7 +79,7 @@ Defender/EDR tampered or killed
 
 ## MITRE ATT&CK coverage
 
-Full technique mapping in [MITRE-mapping.md](MITRE-mapping.md), against ATT&CK v20.0 (Enterprise): 97 technique and sub-technique IDs across 13 tactics. 78 have a `.kql` query, 5 have investigation guidance only, and 14 are listed as gaps.
+Full technique mapping in [MITRE-mapping.md](MITRE-mapping.md), against ATT&CK v20.0 (Enterprise): 96 technique and sub-technique IDs across 13 tactics. 77 have a `.kql` query, 5 have investigation guidance only, and 14 are listed as gaps.
 
 ---
 

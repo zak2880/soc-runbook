@@ -78,7 +78,7 @@ Each query's second header line says where it runs (`// Runs in:`). Defender tab
 |------|----------------|-------|
 | [lsass-access-credential-dump.kql](identity/lsass-access-credential-dump.kql) | Non-Windows process opening lsass.exe | T1003.001 |
 | [user-on-multiple-devices.kql](identity/user-on-multiple-devices.kql) | Account appearing on 3+ devices via network or RDP logon | T1021.001 |
-| [new-local-accounts-created.kql](identity/new-local-accounts-created.kql) | New local user accounts, and accounts added to the local Administrators group | T1136.001, T1098.007 |
+| [new-local-accounts-created.kql](identity/new-local-accounts-created.kql) | New local user accounts created on a device | T1136.001 |
 | [all-alerts-for-device.kql](identity/all-alerts-for-device.kql) | All Defender alerts for a specific device in the last 7 days | n/a (triage) |
 | [entra-impossible-travel.kql](identity/entra-impossible-travel.kql) | Account signing in from two different countries within 1 hour | T1078 |
 | [entra-mfa-fatigue.kql](identity/entra-mfa-fatigue.kql) | 5+ failed MFA prompts in 10 minutes against a single account | T1621 |

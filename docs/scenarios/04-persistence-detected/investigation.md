@@ -128,7 +128,7 @@ A WMI event subscription runs a command when an event fires (the clock, a user l
 
 ## Other mechanisms
 
-The five above are not the full set. MITRE ATT&CK also lists, among others: Image File Execution Options Injection, Component Object Model Hijacking, BITS Jobs, Logon Script (Windows) and Local Account creation. This guide has no queries for the first four. The package's Autoruns folder and Live Response `persistence` cover more locations than the queries; read them for every device. New local accounts and additions to local Administrators: [new-local-accounts-created.kql](../../../kql/identity/new-local-accounts-created.kql) (T0 − 7 days to T0 + 2 days; see step 12 of the [credential compromise playbook](../06-credential-compromise/playbook.md)).
+The five above are not the full set. MITRE ATT&CK also lists, among others: Image File Execution Options Injection, Component Object Model Hijacking, BITS Jobs, Logon Script (Windows) and Local Account creation. This guide has no queries for the first four. The package's Autoruns folder and Live Response `persistence` cover more locations than the queries; read them for every device. New local accounts: [new-local-accounts-created.kql](../../../kql/identity/new-local-accounts-created.kql) (T0 − 7 days to T0 + 2 days; see step 12 of the [credential compromise playbook](../06-credential-compromise/playbook.md)).
 
 ---
 

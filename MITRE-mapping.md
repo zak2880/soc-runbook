@@ -2,7 +2,7 @@
 
 Full mapping of soc-runbook detection content to MITRE ATT&CK tactics and techniques.
 
-Framework version: ATT&CK v20.0 (Enterprise). IDs, names and tactics checked against attack.mitre.org on 2026-11-02; T1204.001, T1091, T1553.005, T1218.004, T1218.007, T1574.001, T1219.002, T1482, T1087.002, T1569.002, T1570, T1018, T1021.002, T1041, T1047, T1055, T1489, T1555.003 and T1098.007 on 2026-12-28.  
+Framework version: ATT&CK v20.0 (Enterprise). IDs, names and tactics checked against attack.mitre.org on 2026-11-02; T1204.001, T1091, T1553.005, T1218.004, T1218.007, T1574.001, T1219.002, T1482, T1087.002, T1569.002, T1570, T1018, T1021.002, T1041, T1047, T1055, T1489 and T1555.003 on 2026-12-28.  
 Coverage: Techniques commonly seen in incidents handled at a UK MSSP targeting SME and mid-market organisations.
 
 ATT&CK v20 replaced the Defense Evasion tactic with **Stealth** and **Defense Impairment**. IDs this repo used to cite now redirect: T1562.001 and T1562.006 to T1685 (Disable or Modify Tools), T1562.002 to T1685.001, and T1070.001 to T1685.005.
@@ -17,7 +17,7 @@ Counts are per technique ID, using the strongest status among that ID's rows in 
 |--------|-------------------|-------|----------|-----|
 | Initial Access | T1566.001, T1566.002, T1566.003, T1078, T1078.004, T1133, T1189, T1195, T1091 | 5 | 2 | 2 |
 | Execution | T1059.001, T1059.005, T1059.007, T1106, T1204.002, T1204.004, T1047, T1204.001, T1569.002 | 7 | 0 | 2 |
-| Persistence | T1547.001, T1547.004, T1053.005, T1543.003, T1546.003, T1136.001, T1098.002, T1098.007 | 8 | 0 | 0 |
+| Persistence | T1547.001, T1547.004, T1053.005, T1543.003, T1546.003, T1136.001, T1098.002 | 7 | 0 | 0 |
 | Privilege Escalation | T1548.002, T1055, T1078 | 1 | 1 | 1 |
 | Stealth | T1027, T1140, T1036.005, T1055, T1070.006, T1218.005, T1218.010, T1218.011, T1218.003, T1197, T1564.008, T1218.004, T1218.007, T1574.001 | 12 | 0 | 2 |
 | Defense Impairment | T1112, T1685, T1685.001, T1685.005, T1553.005 | 3 | 1 | 1 |
@@ -29,7 +29,7 @@ Counts are per technique ID, using the strongest status among that ID's rows in 
 | Exfiltration | T1041, T1567.002, T1567.001, T1567.004, T1048, T1052.001 | 5 | 0 | 1 |
 | Impact | T1486, T1490, T1489 | 3 | 0 | 0 |
 
-T1078 and T1055 each appear under two tactics, so the per-tactic rows sum to more than 97; the totals count each ID once.
+T1078 and T1055 each appear under two tactics, so the per-tactic rows sum to more than 96; the totals count each ID once.
 
 ---
 
@@ -80,7 +80,6 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 | WMI event subscription | T1546.003 | DeviceEvents WmiFilterCreated, WmiConsumerCreated and WmiBindingCreated, WmiBindEventFilterToConsumer, and WMI consumer classes in command lines (ActionType names unverified; see the VERIFY notes in the queries) | Query | [wmi-subscription-creation.kql](kql/persistence/wmi-subscription-creation.kql), [persistence.kql](kql/attack-chain/persistence.kql) |
 | Local account creation | T1136.001 | New local user account created (ActionType unverified; needs the audit policy) | Query | [new-local-accounts-created.kql](kql/identity/new-local-accounts-created.kql) |
 | Additional email delegate permissions | T1098.002 | Add-MailboxPermission and Add-RecipientPermission in Exchange audit (Sentinel OfficeActivity) | Query | [m365-mailbox-forwarding-rules.kql](kql/exfiltration/m365-mailbox-forwarding-rules.kql) |
-| Additional local or domain groups | T1098.007 | Account added to the local Administrators group (ActionType unverified; needs the audit policy); other groups are not shown (also a Privilege Escalation technique in ATT&CK; mapped here) | Query | [new-local-accounts-created.kql](kql/identity/new-local-accounts-created.kql) |
 
 ---
 
@@ -194,7 +193,7 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 
 | Technique | ID | Detection | Status | Detection / reference |
 |-----------|-----|-----------|--------|-----------------------|
-| Application layer protocol — web | T1071.001 | Repeated outbound connections to one external destination (connection count, interval regularity, after-hours, combined score; no HTTP/S protocol filter); ClickFix LOLBin callout to its staging/C2 domain; first connection from a suspicious process | Query | [beacon-suspicion-score.kql](kql/network/beacon-suspicion-score.kql), [beacon-high-connection-count.kql](kql/network/beacon-high-connection-count.kql), [beacon-interval-regularity.kql](kql/network/beacon-interval-regularity.kql), [beacon-after-hours.kql](kql/network/beacon-after-hours.kql), [clickfix-callout-correlation.kql](kql/network/clickfix-callout-correlation.kql), [c2.kql](kql/attack-chain/c2.kql) |
+| Application layer protocol — web | T1071.001 | Repeated outbound connections to external destinations (connection count, interval regularity and combined score per destination; after-hours count per device and night across all destinations; no HTTP/S protocol filter); ClickFix LOLBin callout to its staging/C2 domain; first connection from a suspicious process | Query | [beacon-suspicion-score.kql](kql/network/beacon-suspicion-score.kql), [beacon-high-connection-count.kql](kql/network/beacon-high-connection-count.kql), [beacon-interval-regularity.kql](kql/network/beacon-interval-regularity.kql), [beacon-after-hours.kql](kql/network/beacon-after-hours.kql), [clickfix-callout-correlation.kql](kql/network/clickfix-callout-correlation.kql), [c2.kql](kql/attack-chain/c2.kql) |
 | Application layer protocol — DNS | T1071.004 | 30 or more different long names under one parent domain from one device, any encoding; mainly DnsConnectionInspected rows (ActionType unverified) | Query | [dns-tunnelling.kql](kql/network/dns-tunnelling.kql) |
 | Non-application layer protocol | T1095 | Raw socket connections, unusual protocol usage | Gap | [unusual-outbound-ports.kql](kql/network/unusual-outbound-ports.kql) |
 | Ingress tool transfer | T1105 | certutil -urlcache, bitsadmin /transfer downloads; files with a web origin or written by command-line downloaders | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql), [download.kql](kql/attack-chain/download.kql) |
