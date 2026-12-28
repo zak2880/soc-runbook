@@ -4,7 +4,7 @@
 // Stage labels are a guide for the analyst, not proof of cause
 // Adds: no other query puts EmailEvents, Safe Links clicks, browser download origin, URLs opened from an app and USB in one
 // order. network/clickfix-tenant-wide-ioc-hunt.kql needs a known domain; exfiltration/usb-removable-media.kql shows writes to USB
-// Needs, by leg (a missing table fails the whole query: delete that leg's block, from its "// ---" line to the next, and its name in the last union):
+// Needs, by leg (a missing table fails the whole query: delete that leg's block, from its "// ---" line to the next one or to the last union, and its name or names in that union):
 //   Mail, Clicks: EmailEvents, EmailAttachmentInfo, EmailUrlInfo, UrlClickEvents; Defender for Office 365. Clicks need Safe Links
 //   MailClientFiles, WebDownloads, UrlOpened, Mounts, FromUsb: DeviceFileEvents, DeviceEvents, DeviceProcessEvents; Defender for Endpoint
 // Mail and Clicks return nothing until Upn is set. They have no device, and AccountName holds the mail address. If the mail

@@ -10,7 +10,7 @@
 // back in download.kql. A long gap between write and run is a weaker link. FilePath is the image; the landed file is in Activity
 // User hides processes run as SYSTEM, a service or another account (services, many scheduled tasks, runas)
 // KnownPerUser paths are skipped by the user-writable check only; a file that landed there in the window still shows
-// After you check an app in the environment, add its folder to KnownPerUser to reduce noise
+// After you check an app in the environment, add its folder to KnownPerUser (double backslashes) to reduce noise
 // Benign causes: installers and updaters that write a file then run it, per-user apps, documents opened after a download, browser
 // add-on helpers started through cmd.exe, an administrator who opens a shell from Explorer, logon scripts that start a shell, per-user
 // apps that register a DLL, applications installed on a second drive
