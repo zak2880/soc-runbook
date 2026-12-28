@@ -2,7 +2,7 @@
 
 Full mapping of soc-runbook detection content to MITRE ATT&CK tactics and techniques.
 
-Framework version: ATT&CK v20.0 (Enterprise). IDs, names and tactics checked against attack.mitre.org on 2026-11-02.  
+Framework version: ATT&CK v20.0 (Enterprise). IDs, names and tactics checked against attack.mitre.org on 2026-11-02; T1204.001, T1091, T1553.005, T1218.004 and T1218.007 on 2026-12-28.  
 Coverage: Techniques commonly seen in incidents handled at a UK MSSP targeting SME and mid-market organisations.
 
 ATT&CK v20 replaced the Defense Evasion tactic with **Stealth** and **Defense Impairment**. IDs this repo used to cite now redirect: T1562.001 and T1562.006 to T1685 (Disable or Modify Tools), T1562.002 to T1685.001, and T1070.001 to T1685.005.
@@ -15,12 +15,12 @@ Counts are per technique ID, using the strongest status among that ID's rows in 
 
 | Tactic | Techniques mapped | Query | Guidance | Gap |
 |--------|-------------------|-------|----------|-----|
-| Initial Access | T1566.001, T1566.002, T1566.003, T1078, T1078.004, T1133, T1189, T1195 | 3 | 3 | 2 |
-| Execution | T1059.001, T1059.005, T1059.007, T1106, T1204.002, T1204.004, T1047 | 5 | 0 | 2 |
+| Initial Access | T1566.001, T1566.002, T1566.003, T1078, T1078.004, T1133, T1189, T1195, T1091 | 5 | 2 | 2 |
+| Execution | T1059.001, T1059.005, T1059.007, T1106, T1204.002, T1204.004, T1047, T1204.001 | 6 | 0 | 2 |
 | Persistence | T1547.001, T1547.004, T1053.005, T1543.003, T1546.003, T1136.001, T1098.002 | 7 | 0 | 0 |
 | Privilege Escalation | T1548.002, T1055, T1078 | 0 | 2 | 1 |
-| Stealth | T1027, T1140, T1036.005, T1055, T1070.006, T1218.005, T1218.010, T1218.011, T1218.003, T1197, T1564.008 | 7 | 2 | 2 |
-| Defense Impairment | T1112, T1685, T1685.001, T1685.005 | 2 | 1 | 1 |
+| Stealth | T1027, T1140, T1036.005, T1055, T1070.006, T1218.005, T1218.010, T1218.011, T1218.003, T1197, T1564.008, T1218.004, T1218.007 | 10 | 1 | 2 |
+| Defense Impairment | T1112, T1685, T1685.001, T1685.005, T1553.005 | 3 | 1 | 1 |
 | Credential Access | T1003.001, T1003.002, T1003.003, T1003.006, T1558.003, T1558.004, T1621, T1110.001, T1555.003, T1555.004, T1555.005, T1552.001, T1552.002, T1552.004, T1552.006, T1539 | 15 | 1 | 0 |
 | Discovery | T1018, T1057, T1082, T1083, T1046 | 1 | 0 | 4 |
 | Lateral Movement | T1021.001, T1021.002, T1021.006, T1550.002, T1550.001 | 2 | 0 | 3 |
@@ -29,7 +29,7 @@ Counts are per technique ID, using the strongest status among that ID's rows in 
 | Exfiltration | T1041, T1567.002, T1567.001, T1567.004, T1048, T1052.001 | 5 | 0 | 1 |
 | Impact | T1486, T1490, T1489 | 2 | 0 | 1 |
 
-T1078 and T1055 each appear under two tactics, so the per-tactic rows sum to more than 85; the totals count each ID once.
+T1078 and T1055 each appear under two tactics, so the per-tactic rows sum to more than 90; the totals count each ID once.
 
 ---
 
@@ -41,14 +41,15 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 
 | Technique | ID | Detection | Status | Detection / reference |
 |-----------|-----|-----------|--------|-----------------------|
-| Phishing — spearphishing attachment | T1566.001 | Office application (Word, Excel, PowerPoint, Outlook, OneNote, Access) spawning cmd, PowerShell, script hosts or LOLBins | Query | [office-spawning-shells.kql](kql/process/office-spawning-shells.kql) |
-| Phishing — spearphishing link | T1566.002 | User clicks malicious link from email | Guidance | [12-phishing-email/investigation.md](docs/scenarios/12-phishing-email/investigation.md) |
+| Phishing — spearphishing attachment | T1566.001 | Office application (Word, Excel, PowerPoint, Outlook, OneNote, Access) spawning cmd, PowerShell, script hosts or LOLBins; delivered email with attachments for one user around T0 | Query | [office-spawning-shells.kql](kql/process/office-spawning-shells.kql), [origin.kql](kql/attack-chain/origin.kql) |
+| Phishing — spearphishing link | T1566.002 | Delivered email with URLs and Safe Links clicks for one user around T0 (needs Defender for Office 365; scoping, not a verdict on the link) | Query | [12-phishing-email/investigation.md](docs/scenarios/12-phishing-email/investigation.md), [origin.kql](kql/attack-chain/origin.kql) |
 | Phishing — spearphishing via service (Teams) | T1566.003 | External Teams message with malicious content | Gap | [12-phishing-email/investigation.md](docs/scenarios/12-phishing-email/investigation.md) |
 | Valid accounts | T1078 | Successful sign-ins from more than one country within a 1-hour window | Query | [entra-impossible-travel.kql](kql/identity/entra-impossible-travel.kql) |
 | Valid accounts — cloud accounts | T1078.004 | Entra sign-ins for an account from 24h before T0 onward, flagged where the IP was not seen in the 30 days before that window; includes non-interactive sign-ins (Sentinel) | Query | [entra-signin-after-endpoint-compromise.kql](kql/identity/entra-signin-after-endpoint-compromise.kql) |
 | External remote services (RDP) | T1133 | RDP brute force — many failures then success | Guidance | [10-initial-access/investigation.md](docs/scenarios/10-initial-access/investigation.md) |
 | Drive-by compromise | T1189 | Browser download of executable or script | Guidance | [10-initial-access/investigation.md](docs/scenarios/10-initial-access/investigation.md) |
 | Supply chain compromise | T1195 | Trojanised installer or update | Gap | [10-initial-access/investigation.md](docs/scenarios/10-initial-access/investigation.md) |
+| Replication through removable media | T1091 | USB drive mounts, and processes run from or using files on the drive (also a Lateral Movement technique in ATT&CK; mapped here) | Query | [origin.kql](kql/attack-chain/origin.kql) |
 
 ---
 
@@ -60,7 +61,8 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 | Visual Basic | T1059.005 | wscript/cscript spawning shells | Gap | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
 | JavaScript | T1059.007 | mshta inline JavaScript execution | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
 | Native API | T1106 | Process hollowing via memory write APIs | Gap | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md) |
-| User execution — malicious file | T1204.002 | Office application spawning a shell or LOLBin, as after a user opens a malicious document | Query | [office-spawning-shells.kql](kql/process/office-spawning-shells.kql) |
+| User execution — malicious file | T1204.002 | Office application spawning a shell or LOLBin, as after a user opens a malicious document; a process that runs or opens a file written earlier in the window | Query | [office-spawning-shells.kql](kql/process/office-spawning-shells.kql), [execution.kql](kql/attack-chain/execution.kql) |
+| User execution — malicious link | T1204.001 | Safe Links clicks, and URLs opened in the browser from an application | Query | [origin.kql](kql/attack-chain/origin.kql) |
 | User execution — malicious copy and paste | T1204.004 | powershell, pwsh, mshta or cmd launched by explorer.exe or a browser with an encoded, hidden-window or download-cradle command line, joined to browser activity within 5 minutes (ClickFix) | Query | [clickfix-lolbin-from-browser-explorer.kql](kql/process/clickfix-lolbin-from-browser-explorer.kql) |
 | Windows Management Instrumentation | T1047 | wmic process call create, wmic /node: remote execution | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
 
@@ -70,11 +72,11 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 
 | Technique | ID | Detection | Status | Detection / reference |
 |-----------|-----|-----------|--------|-----------------------|
-| Registry run keys | T1547.001 | Run/RunOnce key modifications | Query | [registry-run-key-modifications.kql](kql/persistence/registry-run-key-modifications.kql) |
-| Winlogon helper DLL | T1547.004 | Winlogon key modifications | Query | [registry-run-key-modifications.kql](kql/persistence/registry-run-key-modifications.kql) |
-| Scheduled task | T1053.005 | Task creation via schtasks.exe | Query | [scheduled-task-creation.kql](kql/persistence/scheduled-task-creation.kql) |
-| Windows service | T1543.003 | New service installed | Query | [new-services-installed.kql](kql/persistence/new-services-installed.kql) |
-| WMI event subscription | T1546.003 | DeviceEvents WmiFilterCreated, WmiConsumerCreated and WmiBindingCreated (ActionType names unverified; see the VERIFY note in the query) | Query | [wmi-subscription-creation.kql](kql/persistence/wmi-subscription-creation.kql) |
+| Registry run keys | T1547.001 | Run/RunOnce key modifications; files added to Startup folders and changes to the Startup folder location | Query | [registry-run-key-modifications.kql](kql/persistence/registry-run-key-modifications.kql), [persistence.kql](kql/attack-chain/persistence.kql) |
+| Winlogon helper DLL | T1547.004 | Winlogon key modifications | Query | [registry-run-key-modifications.kql](kql/persistence/registry-run-key-modifications.kql), [persistence.kql](kql/attack-chain/persistence.kql) |
+| Scheduled task | T1053.005 | Task creation via schtasks.exe or PowerShell (Register-ScheduledTask, New-ScheduledTaskAction), and ScheduledTaskCreated events | Query | [scheduled-task-creation.kql](kql/persistence/scheduled-task-creation.kql), [persistence.kql](kql/attack-chain/persistence.kql) |
+| Windows service | T1543.003 | New service installed; sc.exe or New-Service in command lines | Query | [new-services-installed.kql](kql/persistence/new-services-installed.kql), [persistence.kql](kql/attack-chain/persistence.kql) |
+| WMI event subscription | T1546.003 | DeviceEvents WmiFilterCreated, WmiConsumerCreated and WmiBindingCreated, WmiBindEventFilterToConsumer, and WMI consumer classes in command lines (ActionType names unverified; see the VERIFY notes in the queries) | Query | [wmi-subscription-creation.kql](kql/persistence/wmi-subscription-creation.kql), [persistence.kql](kql/attack-chain/persistence.kql) |
 | Local account creation | T1136.001 | New local user account created | Query | [new-local-accounts-created.kql](kql/identity/new-local-accounts-created.kql) |
 | Additional email delegate permissions | T1098.002 | Add-MailboxPermission and Add-RecipientPermission in Exchange audit (Sentinel OfficeActivity) | Query | [m365-mailbox-forwarding-rules.kql](kql/exfiltration/m365-mailbox-forwarding-rules.kql) |
 
@@ -99,10 +101,12 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 | Masquerading — match legitimate resource name or location | T1036.005 | Executables in Temp/AppData with system process names | Gap | [executables-in-suspicious-paths.kql](kql/files/executables-in-suspicious-paths.kql) |
 | Process injection | T1055 | Memory API calls from unexpected processes | Guidance | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md) |
 | Indicator removal — timestomp | T1070.006 | Files with suspiciously old timestamps in temp paths | Gap | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md) |
-| System binary proxy execution — Mshta | T1218.005 | mshta with a URL or inline vbscript:/javascript: | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
-| System binary proxy execution — Regsvr32 | T1218.010 | regsvr32 remote scriptlet (/i: URL, scrobj.dll) | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
-| System binary proxy execution — Rundll32 | T1218.011 | rundll32 command lines containing comsvcs, MiniDump, javascript:, AppData or Temp | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
-| System binary proxy execution — CMSTP | T1218.003 | Child processes launched by cmstp.exe (the cmstp.exe branch of the UAC-bypass query) | Guidance | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md) |
+| System binary proxy execution — Mshta | T1218.005 | mshta with a URL or inline vbscript:/javascript: | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql), [execution.kql](kql/attack-chain/execution.kql) |
+| System binary proxy execution — Regsvr32 | T1218.010 | regsvr32 remote scriptlet (/i: URL, scrobj.dll) | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql), [execution.kql](kql/attack-chain/execution.kql) |
+| System binary proxy execution — Rundll32 | T1218.011 | rundll32 command lines containing comsvcs, MiniDump, javascript:, AppData or Temp | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql), [execution.kql](kql/attack-chain/execution.kql) |
+| System binary proxy execution — CMSTP | T1218.003 | cmstp.exe that runs or opens a recently written file, or is started by a lure app, script host or Explorer; child processes of cmstp.exe are covered by the inline UAC-bypass query in the investigation | Query | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md), [execution.kql](kql/attack-chain/execution.kql) |
+| System binary proxy execution — InstallUtil | T1218.004 | installutil.exe that runs or opens a recently written file, or is started by a lure app, script host or Explorer | Query | [execution.kql](kql/attack-chain/execution.kql) |
+| System binary proxy execution — Msiexec | T1218.007 | msiexec.exe that runs or opens a recently written file, or is started by a lure app, script host or Explorer | Query | [execution.kql](kql/attack-chain/execution.kql) |
 | BITS jobs | T1197 | bitsadmin /transfer or SetNotifyCmdLine | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
 | Email hiding rules | T1564.008 | Inbox and transport rules that delete, move or mark mail as read (Sentinel OfficeActivity) | Query | [m365-mailbox-forwarding-rules.kql](kql/exfiltration/m365-mailbox-forwarding-rules.kql) |
 
@@ -113,6 +117,7 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 | Technique | ID | Detection | Status | Detection / reference |
 |-----------|-----|-----------|--------|-----------------------|
 | Modify registry | T1112 | UAC bypass registry modifications | Guidance | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md) |
+| Subvert trust controls — Mark-of-the-Web bypass | T1553.005 | Disk images written to the device, and images run from another drive or a mounted container (a reason to check; the mark itself is not read) | Query | [download.kql](kql/attack-chain/download.kql), [execution.kql](kql/attack-chain/execution.kql) |
 | Disable or modify tools — Defender | T1685 | Defender policy values or exclusions set in the registry, Set-/Add-MpPreference disabling or excluding, and TamperingAttempt events (a hit is an attempt, not confirmed state) | Query | [defence-evasion-defender-disabled.kql](kql/ransomware/defence-evasion-defender-disabled.kql) |
 | Disable or modify tools — AMSI bypass (variant) | T1685 | AmsiUtils / amsiInitFailed in PowerShell command line | Guidance | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md) |
 | Disable or modify tools — security process killed | T1685 | Security tools killed via taskkill | Guidance | [11-defence-evasion/investigation.md](docs/scenarios/11-defence-evasion/investigation.md) |
@@ -173,8 +178,8 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 
 | Technique | ID | Detection | Status | Detection / reference |
 |-----------|-----|-----------|--------|-----------------------|
-| Archive via utility | T1560.001 | 7-Zip, WinRAR and zip tools run with a password switch or creating archives; Compress-Archive and .NET zip use | Query | [archive-staging.kql](kql/exfiltration/archive-staging.kql) |
-| Local data staging | T1074.001 | Archive files created in Temp, Public, ProgramData, PerfLogs or the Recycle Bin, with file size | Query | [archive-staging.kql](kql/exfiltration/archive-staging.kql) |
+| Archive via utility | T1560.001 | 7-Zip, WinRAR and zip tools run with a password switch or creating archives; Compress-Archive and .NET zip use | Query | [archive-staging.kql](kql/exfiltration/archive-staging.kql), [exfiltration.kql](kql/attack-chain/exfiltration.kql) |
+| Local data staging | T1074.001 | Archive files created in Temp, Public, ProgramData, PerfLogs or the Recycle Bin, with file size | Query | [archive-staging.kql](kql/exfiltration/archive-staging.kql), [exfiltration.kql](kql/attack-chain/exfiltration.kql) |
 | Email forwarding rule | T1114.003 | Inbox rules (including Outlook-client UpdateInboxRules), transport rules and mailbox settings that forward, redirect or copy mail (Sentinel OfficeActivity) | Query | [m365-mailbox-forwarding-rules.kql](kql/exfiltration/m365-mailbox-forwarding-rules.kql) |
 
 ---
@@ -183,14 +188,14 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 
 | Technique | ID | Detection | Status | Detection / reference |
 |-----------|-----|-----------|--------|-----------------------|
-| Application layer protocol — web | T1071.001 | Repeated outbound connections to one external destination (connection count, interval regularity, after-hours, combined score; no HTTP/S protocol filter); ClickFix LOLBin callout to its staging/C2 domain | Query | [beacon-suspicion-score.kql](kql/network/beacon-suspicion-score.kql), [beacon-high-connection-count.kql](kql/network/beacon-high-connection-count.kql), [beacon-interval-regularity.kql](kql/network/beacon-interval-regularity.kql), [beacon-after-hours.kql](kql/network/beacon-after-hours.kql), [clickfix-callout-correlation.kql](kql/network/clickfix-callout-correlation.kql) |
+| Application layer protocol — web | T1071.001 | Repeated outbound connections to one external destination (connection count, interval regularity, after-hours, combined score; no HTTP/S protocol filter); ClickFix LOLBin callout to its staging/C2 domain; first connection from a suspicious process | Query | [beacon-suspicion-score.kql](kql/network/beacon-suspicion-score.kql), [beacon-high-connection-count.kql](kql/network/beacon-high-connection-count.kql), [beacon-interval-regularity.kql](kql/network/beacon-interval-regularity.kql), [beacon-after-hours.kql](kql/network/beacon-after-hours.kql), [clickfix-callout-correlation.kql](kql/network/clickfix-callout-correlation.kql), [c2.kql](kql/attack-chain/c2.kql) |
 | Application layer protocol — DNS | T1071.004 | Port 53 connections whose first RemoteUrl label is 12+ base64-like characters, more than 5 per device and name | Query | [dns-tunnelling.kql](kql/network/dns-tunnelling.kql) |
 | Non-application layer protocol | T1095 | Raw socket connections, unusual protocol usage | Gap | [unusual-outbound-ports.kql](kql/network/unusual-outbound-ports.kql) |
-| Ingress tool transfer | T1105 | certutil -urlcache, bitsadmin /transfer downloads | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql) |
-| Web service — LOTS | T1102 | Non-browser process connecting to Discord, Telegram, GitHub raw, paste and file-sharing sites; shells and script hosts connecting to OneDrive, SharePoint, Google Drive, GitHub, Dropbox or Pastebin | Query | [lots-suspicious-process-to-cloud.kql](kql/network/lots-suspicious-process-to-cloud.kql), [lots-scripting-engine-to-cloud-storage.kql](kql/network/lots-scripting-engine-to-cloud-storage.kql) |
+| Ingress tool transfer | T1105 | certutil -urlcache, bitsadmin /transfer downloads; files with a web origin or written by command-line downloaders | Query | [lolbin-sweep.kql](kql/process/lolbin-sweep.kql), [download.kql](kql/attack-chain/download.kql) |
+| Web service — LOTS | T1102 | Non-browser process connecting to Discord, Telegram, GitHub raw, paste and file-sharing sites; shells and script hosts connecting to OneDrive, SharePoint, Google Drive, GitHub, Dropbox or Pastebin | Query | [lots-suspicious-process-to-cloud.kql](kql/network/lots-suspicious-process-to-cloud.kql), [lots-scripting-engine-to-cloud-storage.kql](kql/network/lots-scripting-engine-to-cloud-storage.kql), [c2.kql](kql/attack-chain/c2.kql) |
 | Web service — smart contract C2 (EtherHiding) | T1102 | Non-browser process connecting to a listed BSC/EVM RPC host (EtherHiding); the query does not see the contract call. IOC is an RPC host + contract address, not a domain | Query | [clickfix-etherhiding-rpc-callout.kql](kql/network/clickfix-etherhiding-rpc-callout.kql) |
 | Web service — dead drop resolver | T1102.001 | Script host connecting to a paste or storage host, then to a public IP with no hostname from the same process within 5 minutes | Query | [lots-dead-drop-resolver.kql](kql/network/lots-dead-drop-resolver.kql) |
-| Non-standard port | T1571 | Connections on ports 4444, 50050, 1337, 8080, etc. | Query | [unusual-outbound-ports.kql](kql/network/unusual-outbound-ports.kql) |
+| Non-standard port | T1571 | Connections on ports 4444, 50050, 1337, 8080, etc. | Query | [unusual-outbound-ports.kql](kql/network/unusual-outbound-ports.kql), [c2.kql](kql/attack-chain/c2.kql) |
 | Protocol tunnelling | T1572 | Connections to ngrok, trycloudflare, serveo and similar tunnel services | Query | [exfil-services-and-webhooks.kql](kql/exfiltration/exfil-services-and-webhooks.kql) |
 | Encrypted channel | T1573 | Low-volume HTTPS beaconing to single CDN IP | Gap | [beacon-interval-regularity.kql](kql/network/beacon-interval-regularity.kql) |
 
@@ -201,11 +206,11 @@ Status: **Query** = a linked `.kql` file implements the detection. **Guidance** 
 | Technique | ID | Detection | Status | Detection / reference |
 |-----------|-----|-----------|--------|-----------------------|
 | Exfil over C2 channel | T1041 | Megabytes sent from the device's IPs to public destinations in firewall logs, ranked (needs a firewall or proxy connector; DeviceNetworkEvents has no byte counts) | Query | [firewall-large-outbound-transfer.kql](kql/exfiltration/firewall-large-outbound-transfer.kql) |
-| Exfil to cloud storage | T1567.002 | Non-browser process connecting to OneDrive, S3, Dropbox and other cloud storage (connection count; no volume data); anonymous file-drop sites such as transfer.sh, file.io, Mega | Query | [lots-exfiltration-via-cloud.kql](kql/network/lots-exfiltration-via-cloud.kql), [exfil-services-and-webhooks.kql](kql/exfiltration/exfil-services-and-webhooks.kql) |
+| Exfil to cloud storage | T1567.002 | Non-browser process connecting to OneDrive, S3, Dropbox and other cloud storage (connection count; no volume data); anonymous file-drop sites such as transfer.sh, file.io, Mega | Query | [lots-exfiltration-via-cloud.kql](kql/network/lots-exfiltration-via-cloud.kql), [exfil-services-and-webhooks.kql](kql/exfiltration/exfil-services-and-webhooks.kql), [exfiltration.kql](kql/attack-chain/exfiltration.kql) |
 | Exfil to code repository | T1567.001 | Non-browser process pushing to GitHub (the linked query flags any connection; push not confirmed) | Gap | [lots-scripting-engine-to-cloud-storage.kql](kql/network/lots-scripting-engine-to-cloud-storage.kql) |
 | Exfil over webhook | T1567.004 | Non-browser process connecting to Discord, Telegram, Slack, webhook.site or Pipedream hosts (host only; webhook paths are not visible) | Query | [exfil-services-and-webhooks.kql](kql/exfiltration/exfil-services-and-webhooks.kql) |
-| Exfil over alternative protocol | T1048 | rclone, Mega clients, WinSCP, pscp, scp, sftp, ftp, curl and PowerShell uploads, cloud CLI copies, BITS uploads | Query | [exfil-tools-and-cli.kql](kql/exfiltration/exfil-tools-and-cli.kql) |
-| Exfil over physical medium — removable media | T1052.001 | USB drive mounts and file writes to the mounted drive letters | Query | [usb-removable-media.kql](kql/exfiltration/usb-removable-media.kql) |
+| Exfil over alternative protocol | T1048 | rclone, Mega clients, WinSCP, pscp, scp, sftp, ftp, curl and PowerShell uploads, cloud CLI copies, BITS uploads | Query | [exfil-tools-and-cli.kql](kql/exfiltration/exfil-tools-and-cli.kql), [exfiltration.kql](kql/attack-chain/exfiltration.kql) |
+| Exfil over physical medium — removable media | T1052.001 | USB drive mounts and file writes to the mounted drive letters | Query | [usb-removable-media.kql](kql/exfiltration/usb-removable-media.kql), [exfiltration.kql](kql/attack-chain/exfiltration.kql) |
 
 ---
 

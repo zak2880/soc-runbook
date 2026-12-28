@@ -1,0 +1,65 @@
+// Attack chain, C2 — first outbound connection of each suspicious process to each destination
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: T1071.001, T1102, T1571
+// Stage labels are a guide for the analyst, not proof of cause
+// Adds: starts from the process (its path and type), so one early or failed connection is enough. network/beacon-interval-regularity.kql,
+// beacon-high-connection-count.kql, beacon-after-hours.kql and beacon-suspicion-score.kql need many connections: run them next for the
+// timing. lots-suspicious-process-to-cloud.kql and unusual-outbound-ports.kql use lists of services and ports
+// Needs: DeviceNetworkEvents (Defender for Endpoint)
+// One row per image path, account, destination and port. Timestamp is the first event in the window, not the first ever.
+// Total counts events, so an attempt and its success can count twice. FilePath is the image that connected
+// Successful 0 with many events can be a blocked or dead server
+// User hides SYSTEM and service traffic: set it to "" if the malware runs as a service
+// KnownPerUser paths (Defender, OneDrive, Teams, per-user Chrome) are skipped by the user-writable check; this hides code injected there
+// After you check an app in the environment, add its folder to KnownPerUser (double backslashes) to reduce noise
+// Benign causes: per-user apps and updaters, administrator scripts, package managers, certificate checks by rundll32 or msiexec
+// Cannot show: C2 inside a browser, svchost.exe or another normal network process; DNS tunnelling (network/dns-tunnelling.kql); traffic
+// sent through a proxy with a private address (remove the RemoteIPType line to include it)
+// VERIFY: ActionTypes ConnectionFailed and ConnectionFound are not listed on Microsoft Learn; check with
+//   DeviceNetworkEvents | where Timestamp > ago(1d) | summarize count() by ActionType
+// Ref: docs/reference/attack-chain-walkthrough.md
+
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
+let Device = "HOSTNAME";
+// OPTIONAL: SAM account name (e.g. jsmith); leave unchanged, or set to "", to include every account
+let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = isempty(User) or User == strcat("USER", "NAME");
+let Before = 1h;
+let After = 24h;
+let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
+let KnownPerUser = dynamic(["\\ProgramData\\Microsoft\\Windows Defender\\", "\\AppData\\Local\\Microsoft\\OneDrive\\",
+    "\\AppData\\Local\\Microsoft\\Teams\\", "\\AppData\\Local\\Google\\Chrome\\Application\\"]);
+let ScriptLolbins = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe",
+    "regsvr32.exe", "msiexec.exe", "cmstp.exe", "certutil.exe", "bitsadmin.exe", "curl.exe", "wmic.exe", "msbuild.exe", "installutil.exe"]);
+let RarelyConnects = dynamic(["notepad.exe", "calc.exe", "dllhost.exe", "werfault.exe", "wermgr.exe", "gpupdate.exe", "searchprotocolhost.exe",
+    "regasm.exe", "regsvcs.exe", "aspnet_compiler.exe", "addinprocess32.exe", "vbc.exe", "csc.exe", "jsc.exe"]);
+let WebServices = dynamic(["api.telegram.org", "discord.com", "discordapp.com", "pastebin.com", "paste.ee", "raw.githubusercontent.com",
+    "gist.githubusercontent.com", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "workers.dev"]);
+DeviceNetworkEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed", "ConnectionFound")
+| where RemoteIPType in ("Public", "FourToSixMapping")
+| where AllUsers or InitiatingProcessAccountName =~ User
+| extend Hit = case(
+    InitiatingProcessFileName in~ (ScriptLolbins) or InitiatingProcessVersionInfoOriginalFileName in~ (ScriptLolbins),
+        "Script host or LOLBin connected out",
+    InitiatingProcessFileName in~ (RarelyConnects), "System or developer tool that rarely connects out",
+    InitiatingProcessFolderPath has_any (UserWritable) and not(InitiatingProcessFolderPath has_any (KnownPerUser)),
+        "Program in a user-writable path connected out",
+    "")
+| where Hit != ""
+| extend Destination = iff(isnotempty(RemoteUrl), RemoteUrl, RemoteIP)
+| summarize Total = count(), Successful = countif(ActionType == "ConnectionSuccess"), LastSeen = max(Timestamp),
+    arg_min(Timestamp, RemoteIP, InitiatingProcessFileName, InitiatingProcessParentFileName, InitiatingProcessCommandLine)
+    by DeviceName, InitiatingProcessAccountName, InitiatingProcessFolderPath, Destination, RemotePort, Hit
+| extend Notes = strcat(iff(RemotePort in (80, 443), "", " | port is not 80 or 443"),
+    iff(Destination has_any (WebServices), " | public web service", ""))
+| project Timestamp, Stage = "C2", Activity = strcat(Hit, Notes,
+    " | ", Total, " events, ", Successful, " successful, last ", format_datetime(LastSeen, "yyyy-MM-dd HH:mm:ss")), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = InitiatingProcessFolderPath, NetworkDestination = strcat(RemoteIP, ":", tostring(RemotePort), iff(Destination != RemoteIP, strcat(" ", Destination), "")), SourceTable = "DeviceNetworkEvents"
+| order by Timestamp asc

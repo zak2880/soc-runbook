@@ -1,0 +1,87 @@
+// Attack chain, Persistence — anything set to start again after a reboot or logon
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: T1547.001, T1547.004, T1053.005, T1543.003, T1546.003
+// Stage labels are a guide for the analyst, not proof of cause
+// Adds: Startup folders (user and all users) and changes to where Windows looks for them, which no other .kql file covers; tasks and
+// services made with PowerShell; and one ordered view of all methods with process, parent and account
+// For detail use persistence/registry-run-key-modifications.kql (all Winlogon values), scheduled-task-creation.kql,
+// new-services-installed.kql and wmi-subscription-creation.kql; those cover 14 days before T0
+// Needs: DeviceFileEvents, DeviceRegistryEvents, DeviceProcessEvents, DeviceEvents (Defender for Endpoint)
+// Check what the entry starts: a user-writable path, script host or encoded command needs action. Registry data is in Activity
+// One task or service can give two rows: the command and the event it caused
+// User hides files, registry values and commands from SYSTEM and other accounts. Rows from DeviceEvents (service, task, WMI) ignore
+// User, because Windows often records them as SYSTEM
+// Benign causes: installers and updaters (Run and RunOnce values, tasks, services), software deployment, administrator scripts
+// Cannot show: tasks written straight to the registry, services changed through the API only, other methods such as COM or IFEO
+// VERIFY: ActionTypes FileRenamed (DeviceFileEvents), RegistryValueSet (DeviceRegistryEvents), ScheduledTaskCreated and
+// WmiBindEventFilterToConsumer (DeviceEvents) are not listed on Microsoft Learn; check each table with
+//   DeviceEvents | where Timestamp > ago(7d) | summarize count() by ActionType
+// VERIFY: AdditionalFields keys TaskName and ServiceName are not on Learn; the raw field is always shown after the name
+//   DeviceEvents | where Timestamp > ago(7d) | where ActionType in ("ScheduledTaskCreated", "ServiceInstalled") | take 5 | project AdditionalFields
+// VERIFY: ServiceInstalled may need the "Audit Security System Extension" policy (see new-services-installed.kql)
+// Ref: docs/reference/attack-chain-walkthrough.md
+
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
+let Device = "HOSTNAME";
+// OPTIONAL: SAM account name (e.g. jsmith); leave unchanged, or set to "", to include every account
+let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = isempty(User) or User == strcat("USER", "NAME");
+let Before = 24h;
+let After = 24h;
+let StartupFiles = DeviceFileEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("FileCreated", "FileRenamed")
+| where FolderPath has "Start Menu\\Programs\\Startup" and FileName !~ "desktop.ini"
+| where AllUsers or InitiatingProcessAccountName =~ User
+| project Timestamp, Stage = "Persistence", Activity = strcat(iff(FolderPath has "\\ProgramData\\", "File in the all-users Startup folder", "File in a user Startup folder"), " | SHA1 ", SHA1), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = FileOriginUrl, SourceTable = "DeviceFileEvents";
+let Registry = DeviceRegistryEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "RegistryValueSet"
+| where AllUsers or InitiatingProcessAccountName =~ User
+| extend Hit = case(
+    RegistryKey has_any ("CurrentVersion\\Run", "CurrentVersion\\RunOnce", "CurrentVersion\\RunOnceEx", "Policies\\Explorer\\Run"), "Run key value set",
+    RegistryKey has "CurrentVersion\\Winlogon" and (RegistryValueName in~ ("Shell", "Userinit") or RegistryKey has "Winlogon\\Notify"),
+        "Winlogon value set",
+    RegistryKey has_any ("Explorer\\User Shell Folders", "Explorer\\Shell Folders") and RegistryValueName in~ ("Startup", "Common Startup"),
+        "Startup folder location changed",
+    "")
+| where Hit != ""
+| project Timestamp, Stage = "Persistence", Activity = strcat(Hit, " | ", RegistryKey, " | ", RegistryValueName, " = ", RegistryValueData), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = "", SourceTable = "DeviceRegistryEvents";
+let Commands = DeviceProcessEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where AllUsers or AccountName =~ User
+| extend Hit = case(
+    (FileName =~ "schtasks.exe" or ProcessVersionInfoOriginalFileName =~ "schtasks.exe") and ProcessCommandLine has "create",
+        "Scheduled task created with schtasks",
+    ProcessCommandLine has_any ("Register-ScheduledTask", "New-ScheduledTaskAction"), "Scheduled task created with PowerShell",
+    (FileName =~ "sc.exe" or ProcessVersionInfoOriginalFileName =~ "sc.exe") and ProcessCommandLine has "binPath",
+        "Service created or its program changed with sc",
+    ProcessCommandLine has "New-Service", "Service created with PowerShell",
+    ProcessCommandLine has_any ("CommandLineEventConsumer", "ActiveScriptEventConsumer", "__FilterToConsumerBinding"),
+        "WMI event subscription in a command line",
+    "")
+| where Hit != ""
+| project Timestamp, Stage = "Persistence", Activity = Hit, DeviceName,
+    AccountName, ProcessName = FileName, ParentProcess = InitiatingProcessFileName,
+    CommandLine = ProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceProcessEvents";
+let Events = DeviceEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("ServiceInstalled", "ScheduledTaskCreated", "WmiBindEventFilterToConsumer")
+| extend Info = parse_json(AdditionalFields)
+| extend Name = case(ActionType == "ServiceInstalled", tostring(Info.ServiceName), ActionType == "ScheduledTaskCreated", tostring(Info.TaskName), "")
+| project Timestamp, Stage = "Persistence", Activity = strcat(ActionType, " | ", Name, " | ", tostring(AdditionalFields)), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceEvents";
+union StartupFiles, Registry, Commands, Events
+| order by Timestamp asc

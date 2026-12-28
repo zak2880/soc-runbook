@@ -1,0 +1,66 @@
+// Attack chain, Download — files that arrived on the device and what wrote them
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: T1105, T1553.005
+// Stage labels are a guide for the analyst, not proof of cause
+// Adds: origin URL and referrer, renamed files (a browser writes a temporary name, then renames it), containers, OneNote,
+// installers, HTML and SVG lures, and files unpacked from archives. files/executables-in-suspicious-paths.kql matches
+// FileCreated and a path only; use it for files dropped by any other process
+// Needs: DeviceFileEvents (Defender for Endpoint)
+// Read rows with a web origin first. NetworkDestination is the origin URL, FilePath the file; next, look for it in execution.kql
+// User hides files written by SYSTEM and services, including BITS transfers and installers
+// Browser rows without a web origin skip "\User Data\" (extension updates write many scripts there), so this hides a rogue extension
+// msiexec.exe rows are kept only for user-writable paths; files it installs in Program Files or Windows are left out
+// PowerShell's own __PSScriptPolicyTest_ files are skipped; a file given that name on purpose would also be hidden
+// Benign causes: normal downloads, software updates, administrator scripts, unpacked installers
+// Cannot show: payloads that run in memory only, a harmless-looking type with no web origin written by another process
+// VERIFY: ActionType FileRenamed is not listed on Microsoft Learn; check with
+//   DeviceFileEvents | where Timestamp > ago(1d) | summarize count() by ActionType
+// VERIFY: the BITS service is matched by "BITS" in the svchost.exe command line; check with
+//   DeviceProcessEvents | where Timestamp > ago(1d) | where FileName =~ "svchost.exe" and ProcessCommandLine has "BITS" | take 5
+// Ref: docs/reference/attack-chain-walkthrough.md
+
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
+let Device = "HOSTNAME";
+// OPTIONAL: SAM account name (e.g. jsmith); leave unchanged, or set to "", to include every account
+let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = isempty(User) or User == strcat("USER", "NAME");
+let Before = 4h;
+let After = 1h;
+let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
+let Browsers = dynamic(["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "iexplore.exe", "msedgewebview2.exe"]);
+let MailClients = dynamic(["outlook.exe", "olk.exe", "thunderbird.exe"]);
+let Unpackers = dynamic(["explorer.exe", "7z.exe", "7zG.exe", "7zFM.exe", "winrar.exe", "unrar.exe", "winzip64.exe", "tar.exe"]);
+let Downloaders = dynamic(["certutil.exe", "bitsadmin.exe", "curl.exe", "wget.exe"]);
+let ScriptHosts = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe",
+    "regsvr32.exe", "msiexec.exe", "cmstp.exe", "wmic.exe", "msbuild.exe"]);
+DeviceFileEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("FileCreated", "FileRenamed")
+| where AllUsers or InitiatingProcessAccountName =~ User
+| where FileName !startswith "__PSScriptPolicyTest_"
+| extend WebOrigin = isnotempty(FileOriginUrl) or isnotempty(FileOriginReferrerUrl)
+| extend Risky = FileName matches regex @"(?i)\.(msi|msix|docm|dotm|xlsm|xlam|xll|pptm|one|iso|img|vhd|vhdx|lnk|url|hta|chm|js|jse|vbs|vbe|wsf|ps1|bat|cmd|scr|com|dll|exe|jar|zip|rar|7z|cab|html|htm|svg)$"
+| where WebOrigin or Risky or InitiatingProcessFileName in~ (Downloaders)
+| extend Hit = case(
+    WebOrigin and Risky, "Risky file type with a web origin",
+    WebOrigin, "File with a web origin",
+    InitiatingProcessFileName in~ (Downloaders), "File written by a command-line downloader",
+    InitiatingProcessFileName in~ (ScriptHosts) and (InitiatingProcessFileName !~ "msiexec.exe" or FolderPath has_any (UserWritable)),
+        "Risky file type written by a script host or LOLBin",
+    FileName matches regex @"(?i)\.(iso|img|vhd|vhdx)$", "Disk image written (may drop the web mark from its content)",
+    InitiatingProcessFileName in~ (Browsers) and FolderPath !has "\\User Data\\", "Risky file type written by a browser",
+    InitiatingProcessFileName in~ (MailClients), "Risky file type written by a mail client",
+    InitiatingProcessFileName in~ (Unpackers) and FolderPath has_any (UserWritable), "Risky file type unpacked or copied by the user",
+    InitiatingProcessFileName =~ "svchost.exe" and InitiatingProcessCommandLine has "BITS" and FolderPath has_any (UserWritable),
+        "Risky file type written by the BITS service",
+    "")
+| where Hit != ""
+| project Timestamp, Stage = "Download", Activity = strcat(Hit, iff(ActionType == "FileRenamed", strcat(" | renamed from ", PreviousFileName), ""),
+    iff(isnotempty(FileOriginReferrerUrl), strcat(" | referrer ", FileOriginReferrerUrl), ""), " | SHA1 ", SHA1), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = FileOriginUrl, SourceTable = "DeviceFileEvents"
+| order by Timestamp asc

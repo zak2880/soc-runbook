@@ -1,0 +1,229 @@
+// Attack chain, full timeline — origin to exfiltration on one device and user, each event labelled with its stage
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
+// MITRE: n/a (triage)
+// Stage labels are a guide for the analyst, not proof of cause
+// Adds: triage/post-alert-quick-triage.kql covers one device from 1h before T0 and labels rows by type of suspicion. It has no stages, no
+// email and no origin. This one starts 24h before T0 and labels each row by stage. Run that one first for credential theft, defence
+// impairment and other alerts, which this one leaves out
+// Uses fewer, stronger conditions than origin.kql, download.kql, execution.kql, persistence.kql, c2.kql and exfiltration.kql: when a stage
+// is empty or interesting, run that file. It does not link a process to the file it ran; execution.kql does
+// Overlap rule: each event gives at most one row. If it fits two stages, the later one wins: Exfiltration, C2, Persistence, Execution,
+// Download, Origin. So a browser download saved to a Startup folder is Persistence, and rclone run from Temp is Exfiltration
+// One action recorded in two tables (schtasks and ScheduledTaskCreated) still gives two rows
+// Needs: Defender for Endpoint; EmailEvents and UrlClickEvents need Defender for Office 365. A missing table fails the whole query:
+// delete the Mail or Clicks let and its name in the last union. Both return nothing until Upn is set
+// Connections: one row per image path, account, destination and port, at the first event. USB writes: one row per process and drive
+// A connection to a file-drop or storage service is labelled Exfiltration, but it can be the download of a payload: read the command line.
+// The same applies to a PowerShell POST, which can be a C2 check-in
+// User hides SYSTEM, service and other accounts, including malware that gained SYSTEM. USB mounts, services, tasks and WMI ignore User
+// KnownPerUser and SyncClients paths are skipped, as in the stage files. After you check an app in the environment, add its
+// folder to KnownPerUser to reduce noise
+// Benign causes: OneDrive and other per-user DLL registration, updaters, installers, administrator scripts, normal downloads. A busy device gives many rows: shorten Before and After
+// Cannot show: shells started from Explorer with a plain command line, in-memory activity, C2 inside a browser, bytes sent,
+// script hosts started by cmd.exe or PowerShell when no other check matches, drives mounted before MountLookback, a drive letter
+// reused by another drive (its files count as USB)
+// VERIFY: ActionTypes FileRenamed, RegistryValueSet, ScheduledTaskCreated, BrowserLaunchedToOpenUrl,
+// WmiBindEventFilterToConsumer, ConnectionFailed and ConnectionFound are not listed on Microsoft Learn; check each table with
+//   DeviceEvents | where Timestamp > ago(7d) | summarize count() by ActionType
+// VERIFY: AdditionalFields keys ProductName, SerialNumber, TaskName and ServiceName are not confirmed on Learn (DriveLetter is); check with
+//   DeviceEvents | where Timestamp > ago(30d) | where ActionType in ("UsbDriveMounted", "ScheduledTaskCreated", "ServiceInstalled") | take 20 | project ActionType, AdditionalFields
+// VERIFY: the USB write rows assume FolderPath starts with the drive letter (E:\...); test with a known drive
+// Ref: docs/reference/attack-chain-walkthrough.md
+
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
+let Device = "HOSTNAME";
+// OPTIONAL: SAM account name (e.g. jsmith); leave unchanged, or set to "", to include every account
+let User = "USERNAME";
+// The name is split so that a replace-all of the placeholder cannot switch the filter off
+let AllUsers = isempty(User) or User == strcat("USER", "NAME");
+// OPTIONAL: UPN / mail address (e.g. jsmith@example.com); leave unchanged to skip the email and click rows
+let Upn = "PASTE_UPN_HERE";
+let Before = 24h;
+let After = 24h;
+// How far before the window to look for the mount that gave a drive its letter
+let MountLookback = 7d;
+let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);
+let KnownPerUser = dynamic(["\\ProgramData\\Microsoft\\Windows Defender\\", "\\AppData\\Local\\Microsoft\\OneDrive\\",
+    "\\AppData\\Local\\Microsoft\\Teams\\", "\\AppData\\Local\\Google\\Chrome\\Application\\"]);
+let Browsers = dynamic(["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "iexplore.exe", "msedgewebview2.exe"]);
+let MailClients = dynamic(["outlook.exe", "olk.exe", "thunderbird.exe"]);
+let ScriptLolbins = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe",
+    "regsvr32.exe", "msiexec.exe", "cmstp.exe", "certutil.exe", "bitsadmin.exe", "curl.exe", "wmic.exe", "msbuild.exe", "installutil.exe"]);
+let ScriptParents = dynamic(["mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe", "regsvr32.exe"]);
+let LureApps = dynamic(["winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe", "onenotem.exe", "msaccess.exe", "mspub.exe",
+    "outlook.exe", "olk.exe", "acrord32.exe", "acrobat.exe", "7zFM.exe", "7zG.exe", "winrar.exe", "winzip64.exe",
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe"]);
+let RarelyConnects = dynamic(["notepad.exe", "calc.exe", "dllhost.exe", "werfault.exe", "wermgr.exe", "gpupdate.exe", "searchprotocolhost.exe",
+    "regasm.exe", "regsvcs.exe", "aspnet_compiler.exe", "addinprocess32.exe", "vbc.exe", "csc.exe", "jsc.exe"]);
+let ArchiveTools = dynamic(["7z.exe", "7za.exe", "7zG.exe", "7zr.exe", "rar.exe", "winrar.exe", "wzzip.exe"]);
+let TransferTools = dynamic(["rclone.exe", "megacmd.exe", "megasync.exe", "pscp.exe", "psftp.exe", "winscp.exe", "winscp.com", "scp.exe",
+    "sftp.exe", "ftp.exe", "azcopy.exe"]);
+let DropServices = dynamic(["transfer.sh", "file.io", "gofile.io", "pixeldrain.com", "temp.sh", "catbox.moe", "0x0.st", "bashupload.com",
+    "filebin.net", "tmpfiles.org", "sendspace.com", "wetransfer.com", "mega.nz", "mega.io", "mega.co.nz"]);
+let StorageServices = dynamic(["onedrive.live.com", "1drv.ms", "sharepoint.com", "drive.google.com", "storage.googleapis.com", "dropbox.com",
+    "dropboxapi.com", "blob.core.windows.net", "file.core.windows.net", "upload.box.com", "backblazeb2.com", "wasabisys.com",
+    "r2.cloudflarestorage.com"]);
+let SyncClients = dynamic(["\\Microsoft OneDrive\\", "\\Microsoft\\OneDrive\\", "\\Microsoft Office\\", "\\Dropbox\\Client\\", "\\Windows Defender"]);
+let Mail = EmailEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where Upn contains "@" and RecipientEmailAddress =~ Upn
+| where DeliveryAction != "Blocked"
+| where AttachmentCount > 0 or UrlCount > 0
+| summarize arg_min(Timestamp, *) by NetworkMessageId
+| project Timestamp, Stage = "Origin", Activity = strcat("Email ", DeliveryAction, " to ", DeliveryLocation, " | from ", SenderFromAddress, " | ", Subject, " | ",
+    AttachmentCount, " attachments, ", UrlCount, " URLs"), DeviceName = "",
+    AccountName = RecipientEmailAddress, ProcessName = "", ParentProcess = "",
+    CommandLine = "", FilePath = "", NetworkDestination = "", SourceTable = "EmailEvents";
+let Clicks = UrlClickEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where Upn contains "@" and AccountUpn =~ Upn
+| project Timestamp, Stage = "Origin", Activity = strcat("URL click in ", Workload, ": ", ActionType, iff(IsClickedThrough == true, ", user clicked through the warning", "")), DeviceName = "",
+    AccountName = AccountUpn, ProcessName = "", ParentProcess = "",
+    CommandLine = "", FilePath = "", NetworkDestination = Url, SourceTable = "UrlClickEvents";
+let UrlOpened = DeviceEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "BrowserLaunchedToOpenUrl" and isnotempty(RemoteUrl)
+| where AllUsers or InitiatingProcessAccountName =~ User
+| project Timestamp, Stage = "Origin", Activity = strcat("URL opened in the browser from ", InitiatingProcessFileName), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = RemoteUrl, SourceTable = "DeviceEvents";
+let MountEvents = DeviceEvents
+| where Timestamp between ((T0 - Before - MountLookback) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "UsbDriveMounted"
+| extend Info = parse_json(AdditionalFields)
+| extend Letter = tolower(substring(tostring(Info.DriveLetter), 0, 1)), Product = tostring(Info.ProductName), Serial = tostring(Info.SerialNumber);
+let Mounts = MountEvents
+| where Timestamp >= T0 - Before
+| project Timestamp, Stage = "Origin", Activity = strcat("USB drive mounted, letter ", Letter, ": | ", Product, " | serial ", Serial), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = "", SourceTable = "DeviceEvents";
+let Drives = MountEvents
+| where isnotempty(Letter) and Letter != "c"
+| summarize MountTime = min(Timestamp), Product = take_any(Product) by DeviceId, Letter;
+let Processes = DeviceProcessEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where AllUsers or AccountName =~ User
+| extend IsLolbin = FileName in~ (ScriptLolbins) or ProcessVersionInfoOriginalFileName in~ (ScriptLolbins)
+| extend Hit = case(
+    ((FileName in~ (ArchiveTools) or ProcessVersionInfoOriginalFileName in~ (ArchiveTools)) and ProcessCommandLine matches regex @"(?i)\s[am]\s")
+        or ProcessCommandLine has_any ("Compress-Archive", "CreateFromDirectory")
+        or (FileName =~ "tar.exe" and ProcessCommandLine matches regex @"^""?(?:[^""]*\\)?(?i:tar(?:\.exe)?)""?\s+(?:(?:.*\s)?-)?[a-z]*c[a-z]*\s|--create"),
+        "Exfiltration|Archive created",
+    FileName in~ (TransferTools) or ProcessVersionInfoOriginalFileName in~ (TransferTools), "Exfiltration|File transfer tool",
+    (FileName in~ ("curl.exe", "wget.exe") and ProcessCommandLine matches regex @"\s-[sSfkLvig#]*[TF]\s?\S|\s-[sSfkLvig#]*d\s?[""']?@|(?i:--upload-file|--form|--(?:data\S*?|json)[\s=]+[""']?@|--post-file)")
+        or (ProcessCommandLine contains "Upload" and ProcessCommandLine matches regex @"(?i)Upload(File|Data|String|Values)|/upload\s|TransferType\s+Upload")
+        or (ProcessCommandLine has_any ("Invoke-WebRequest", "Invoke-RestMethod", "iwr", "irm")
+            and ProcessCommandLine matches regex @"(?i)-InFile\b|-Body\b|-Method[\s:]+[""']?(Post|Put)\b"),
+        "Exfiltration|Upload from the command line",
+    (FileName =~ "schtasks.exe" and ProcessCommandLine has "create") or ProcessCommandLine has "Register-ScheduledTask",
+        "Persistence|Scheduled task created by command",
+    (FileName =~ "sc.exe" and ProcessCommandLine has "binPath") or ProcessCommandLine has "New-Service",
+        "Persistence|Service created or changed by command",
+    IsLolbin and InitiatingProcessFileName in~ (LureApps), "Execution|Script host or LOLBin started by an Office, mail, browser, PDF or archive app",
+    IsLolbin and InitiatingProcessFileName in~ (ScriptParents), "Execution|Script host or LOLBin started by another script host",
+    (FileName in~ ("rundll32.exe", "regsvr32.exe") or ProcessVersionInfoOriginalFileName in~ ("rundll32.exe", "regsvr32.exe")) and ProcessCommandLine has_any (UserWritable),
+        "Execution|rundll32 or regsvr32 with a file in a user-writable path",
+    IsLolbin and InitiatingProcessFileName =~ "explorer.exe"
+        and ProcessCommandLine matches regex @"(?i)https?:|\b(iwr|irm|iex|curl|Invoke-\w+)\b|\\\\\w|\s-e(nc?|c)?\w*\s+[A-Za-z0-9+/=]{20}|hidden|FromBase64|\\Users\\|\\Temp\\|[\s""][abd-z]:\\",
+        "Execution|Script host or LOLBin started from Explorer with a suspicious argument",
+    FolderPath startswith "\\Device\\" or (FolderPath matches regex @"^[A-Za-z]:" and FolderPath !startswith "C:"),
+        "Execution|Image on another drive or mounted container",
+    FolderPath has_any (UserWritable) and not(FolderPath has_any (KnownPerUser)), "Execution|Image in a user-writable path",
+    "")
+| where Hit != ""
+| project Timestamp, Stage = tostring(split(Hit, "|")[0]), Activity = tostring(split(Hit, "|")[1]), DeviceName,
+    AccountName, ProcessName = FileName, ParentProcess = InitiatingProcessFileName,
+    CommandLine = ProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceProcessEvents";
+let Files = DeviceFileEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("FileCreated", "FileRenamed")
+| where AllUsers or InitiatingProcessAccountName =~ User
+| extend WebOrigin = isnotempty(FileOriginUrl) or isnotempty(FileOriginReferrerUrl)
+| extend Hit = case(
+    FolderPath has "Start Menu\\Programs\\Startup" and FileName !~ "desktop.ini", "Persistence|File in a Startup folder",
+    FileName startswith "__PSScriptPolicyTest_" or not(FileName matches regex @"(?i)\.(msi|msix|docm|dotm|xlsm|xlam|xll|pptm|one|iso|img|vhd|vhdx|lnk|url|hta|chm|js|jse|vbs|vbe|wsf|ps1|bat|cmd|scr|com|dll|exe|jar|zip|rar|7z|cab|html|htm|svg)$"), "",
+    WebOrigin, "Download|Risky file type with a web origin",
+    InitiatingProcessFileName in~ (Browsers) and FolderPath !has "\\User Data\\", "Download|Risky file type written by a browser",
+    InitiatingProcessFileName in~ (MailClients), "Download|Risky file type written by a mail client",
+    InitiatingProcessFileName in~ (ScriptLolbins) and FolderPath has_any (UserWritable), "Download|Risky file type written by a script host or LOLBin",
+    "")
+| where Hit != ""
+| extend Letter = tolower(substring(FolderPath, 0, 1))
+| join kind=leftouter Drives on DeviceId, Letter
+| where isnull(MountTime) or Timestamp < MountTime
+| project Timestamp, Stage = tostring(split(Hit, "|")[0]), Activity = tostring(split(Hit, "|")[1]), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = iff(isnotempty(FileOriginUrl), FileOriginUrl, FileOriginReferrerUrl), SourceTable = "DeviceFileEvents";
+let UsbWrites = Drives
+| join kind=inner (DeviceFileEvents
+    | where Timestamp between ((T0 - Before) .. (T0 + After))
+    | where DeviceName startswith Device
+    | where ActionType in ("FileCreated", "FileRenamed")
+    | where AllUsers or InitiatingProcessAccountName =~ User
+    | where FolderPath matches regex @"^[A-Za-z]:"
+    | extend Letter = tolower(substring(FolderPath, 0, 1))
+    | project Timestamp, DeviceId, DeviceName, Letter, FolderPath, FileSize, InitiatingProcessAccountName, InitiatingProcessFileName,
+        InitiatingProcessParentFileName, InitiatingProcessCommandLine) on DeviceId, Letter
+| where Timestamp >= MountTime
+| summarize Files = dcount(FolderPath), Bytes = sum(FileSize), LastSeen = max(Timestamp),
+    arg_min(Timestamp, FolderPath, InitiatingProcessParentFileName, InitiatingProcessCommandLine)
+    by DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName, Letter
+| project Timestamp, Stage = "Exfiltration", Activity = strcat("Files written to USB drive ", Letter, ": | ", Files, " files, ", Bytes, " bytes, last ",
+    format_datetime(LastSeen, "yyyy-MM-dd HH:mm:ss")), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceFileEvents";
+let Registry = DeviceRegistryEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType == "RegistryValueSet"
+| where AllUsers or InitiatingProcessAccountName =~ User
+| where RegistryKey has_any ("CurrentVersion\\Run", "CurrentVersion\\RunOnce", "CurrentVersion\\RunOnceEx", "Policies\\Explorer\\Run")
+    or (RegistryKey has "CurrentVersion\\Winlogon" and RegistryValueName in~ ("Shell", "Userinit"))
+    or (RegistryKey has_any ("Explorer\\User Shell Folders", "Explorer\\Shell Folders") and RegistryValueName in~ ("Startup", "Common Startup"))
+| project Timestamp, Stage = "Persistence", Activity = strcat("Autostart registry value set | ", RegistryKey, " | ", RegistryValueName, " = ", RegistryValueData), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = "", NetworkDestination = "", SourceTable = "DeviceRegistryEvents";
+let Events = DeviceEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("ServiceInstalled", "ScheduledTaskCreated", "WmiBindEventFilterToConsumer")
+| extend Info = parse_json(AdditionalFields)
+| extend Name = case(ActionType == "ServiceInstalled", tostring(Info.ServiceName), ActionType == "ScheduledTaskCreated", tostring(Info.TaskName), "")
+| project Timestamp, Stage = "Persistence", Activity = strcat(ActionType, " | ", Name, " | ", tostring(AdditionalFields)), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = FolderPath, NetworkDestination = "", SourceTable = "DeviceEvents";
+let Network = DeviceNetworkEvents
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
+| where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed", "ConnectionFound")
+| where RemoteIPType in ("Public", "FourToSixMapping")
+| where AllUsers or InitiatingProcessAccountName =~ User
+| extend Drop = RemoteUrl has_any (DropServices)
+| extend Storage = RemoteUrl has_any (StorageServices) or (RemoteUrl has "amazonaws.com" and RemoteUrl has "s3")
+| extend Hit = case(
+    Drop, "Exfiltration|Connection to a file-drop service",
+    Storage and InitiatingProcessFileName !in~ (Browsers) and not(InitiatingProcessFolderPath has_any (SyncClients)),
+        "Exfiltration|Program connected to a cloud storage service",
+    InitiatingProcessFileName in~ (ScriptLolbins) or InitiatingProcessVersionInfoOriginalFileName in~ (ScriptLolbins),
+        "C2|Script host or LOLBin connected out",
+    InitiatingProcessFileName in~ (RarelyConnects), "C2|System or developer tool that rarely connects out",
+    InitiatingProcessFolderPath has_any (UserWritable) and not(InitiatingProcessFolderPath has_any (KnownPerUser)),
+        "C2|Program in a user-writable path connected out",
+    "")
+| where Hit != ""
+| extend Destination = iff(isnotempty(RemoteUrl), RemoteUrl, RemoteIP)
+| summarize Total = count(), Successful = countif(ActionType == "ConnectionSuccess"), LastSeen = max(Timestamp),
+    arg_min(Timestamp, RemoteIP, InitiatingProcessFileName, InitiatingProcessParentFileName, InitiatingProcessCommandLine)
+    by DeviceName, InitiatingProcessAccountName, InitiatingProcessFolderPath, Destination, RemotePort, Hit
+| project Timestamp, Stage = tostring(split(Hit, "|")[0]), Activity = strcat(tostring(split(Hit, "|")[1]),
+    " | ", Total, " events, ", Successful, " successful, last ", format_datetime(LastSeen, "yyyy-MM-dd HH:mm:ss")), DeviceName,
+    AccountName = InitiatingProcessAccountName, ProcessName = InitiatingProcessFileName, ParentProcess = InitiatingProcessParentFileName,
+    CommandLine = InitiatingProcessCommandLine, FilePath = InitiatingProcessFolderPath, NetworkDestination = strcat(RemoteIP, ":", tostring(RemotePort), iff(Destination != RemoteIP, strcat(" ", Destination), "")), SourceTable = "DeviceNetworkEvents";
+union Mail, Clicks, UrlOpened, Mounts, Processes, Files, UsbWrites, Registry, Events, Network
+| order by Timestamp asc
