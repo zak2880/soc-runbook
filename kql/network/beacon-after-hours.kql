@@ -14,7 +14,8 @@
 //   then removed by address, whatever the type: private, carrier NAT (100.64.0.0/10), loopback, link-local, multicast, reserved, broadcast
 // So a beacon through a proxy with a private address, or to another internal device, does not show
 // Counts ConnectionSuccess, ConnectionFailed and ConnectionFound. Inbound rows, listening ports and protocol inspection rows are not
-// counted. ConnectionAttempt is left out: Learn describes it as a connection request seen by the network sensor, which can be inbound
+// counted. ConnectionAttempt is left out: Learn (defender-endpoint/assess-devices) describes it as a TCP connection request (SYN) seen by
+// the network sensor, also from other devices to this one, so it can be inbound
 // Benign causes: updates, backup, cloud sync, monitoring and security agents, servers, night-shift users and other time zones
 // VERIFY: ActionTypes ConnectionFailed and ConnectionFound are not listed on Microsoft Learn; check with
 //   DeviceNetworkEvents | where Timestamp > ago(1d) | summarize count() by ActionType

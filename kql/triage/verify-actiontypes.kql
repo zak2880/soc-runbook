@@ -27,7 +27,6 @@ let Expected = datatable(TableName: string, ActionType: string, UsedBy: string) 
     "DeviceEvents", "ServiceInstalled", "attack-chain/full-timeline.kql, attack-chain/persistence.kql, persistence/new-services-installed.kql",
     "DeviceEvents", "SmartScreenAppWarning", "triage/post-alert-quick-triage.kql",
     "DeviceEvents", "UsbDriveMounted", "attack-chain/exfiltration.kql, attack-chain/full-timeline.kql, attack-chain/origin.kql, exfiltration/usb-removable-media.kql, triage/post-alert-quick-triage.kql",
-    "DeviceEvents", "UserAccountAddedToLocalGroup", "identity/new-local-accounts-created.kql",
     "DeviceEvents", "UserAccountCreated", "identity/new-local-accounts-created.kql",
     "DeviceEvents", "WmiBindEventFilterToConsumer", "attack-chain/full-timeline.kql, attack-chain/persistence.kql, persistence/wmi-subscription-creation.kql",
     "DeviceEvents", "WmiBindingCreated", "persistence/wmi-subscription-creation.kql",
