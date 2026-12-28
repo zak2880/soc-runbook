@@ -5,7 +5,8 @@
 // Window: 01:00–05:00 UTC, which is 01:00:00 to 04:59:59: 05:00 itself is outside. Change StartHour and EndHour to suit the customer
 // time zone. StartHour can be later than EndHour (22 and 4 is 22:00 to 04:00); Night is the date on which the window starts
 // One row per device and night, all destinations together. More than 10 connections is a reason to look, not proof: check Destinations
-// and Processes, then use beacon-interval-regularity.kql. A night at the edge of Before or After can be incomplete
+// and Processes, then use beacon-interval-regularity.kql. Both lists are samples (up to 20 and 10): if DestinationCount or ProcessCount
+// is higher, list the connections of that device and night before you rule it out. A night at the edge of Before or After can be incomplete
 // Estate-wide hunt: set Device to "" and shorten Before first
 // External destinations only. By RemoteIPType (Learn gives examples of the values, not a full list):
 //   kept: Public, Teredo, FourToSixMapping (an IPv4 address written as ::ffff:x.x.x.x), and an empty type when RemoteIP is an IPv4 address
@@ -46,9 +47,10 @@ DeviceNetworkEvents
 | summarize
     NightConns = count(),
     DestinationCount = dcount(IPv4),
-    Destinations = make_set(IPv4, 5),
-    Processes = make_set(InitiatingProcessFileName, 3)
+    Destinations = make_set(IPv4, 20),
+    ProcessCount = dcount(InitiatingProcessFileName),
+    Processes = make_set(InitiatingProcessFileName, 10)
     by DeviceId, DeviceName, Night = startofday(Timestamp - StartHour * 1h)
 | where NightConns > 10
-| project DeviceName, Night, NightConns, DestinationCount, Destinations, Processes
+| project DeviceName, Night, NightConns, DestinationCount, Destinations, ProcessCount, Processes
 | order by NightConns desc

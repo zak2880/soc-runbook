@@ -8,7 +8,7 @@
 // One row per device and parent domain. UniqueSubs is an estimate (dcount). DnsRows and OtherPort53Rows are separate, because one lookup
 // can appear as both. Sort by UniqueSubs, then look for encoded text, TXT or NULL types and a parent domain that you do not know
 // Estate-wide hunt: set Device to "" and shorten Before and After first (start with 1h)
-// MinChars 12: characters left of the parent domain, without dots. MinUniqueSubs 30: about 1 KB of data at 30 characters a name.
+// MinChars 12: characters left of the parent domain, without dots. MinUniqueSubs 30: about 0.5 KB of data at 30 characters a name.
 // Both are starting points, not measured values. For one suspect device try MinUniqueSubs 10
 // Benign causes: CDN and cloud host names (cloudfront.net, akamaiedge.net, amazonaws.com, windows.net); security products that send a hash
 // or a reputation lookup in the name; DNS blocklist lookups by mail servers; telemetry and ad domains; your own Active Directory domain.
@@ -18,12 +18,16 @@
 //   a suffix that is not listed (such as city.kawasaki.jp) groups unrelated domains together, which can add false rows;
 //   a hosting domain (such as github.io or workers.dev) is one parent for all its customers;
 //   a normal domain with a listed name (such as co.xx where people register directly under .xx) is split, and a tunnel on it can be missed
-// Cannot show: DNS over HTTPS or TLS; names shorter than MinChars; slow tunnels below MinUniqueSubs; names spread over many parent domains;
+// Cannot show: a tunnel sent straight to a DNS server without a parent domain (dnscat.<hex>): with two labels nothing is left of the
+// parent, so the name is dropped, and with more labels each name can get its own parent; DNS over HTTPS or TLS; names shorter than MinChars; slow tunnels below MinUniqueSubs; names spread over many parent domains;
 // the process: DnsConnectionInspected rows do not hold one, so Processes comes from OtherPort53Rows only and is usually empty. On a DNS
 // server the rows describe lookups for its clients: find the client in the DNS server log
 // VERIFY: ActionType DnsConnectionInspected and its AdditionalFields keys query and qtype_name are not on Microsoft Learn. They come from
 // the Microsoft Defender for Endpoint blog "Enrich your advanced hunting experience using network layer signals from Zeek"; check with
 //   DeviceNetworkEvents | where Timestamp > ago(1d) | where ActionType == "DnsConnectionInspected" | take 5 | project AdditionalFields
+// VERIFY: the blog says that Zeek-related action types hold no process, in its HTTP section; it does not repeat this for DNS. Check with
+//   DeviceNetworkEvents | where Timestamp > ago(1d) | where ActionType == "DnsConnectionInspected"
+//   | summarize count() by HasProcess = isnotempty(InitiatingProcessFileName)
 // Ref: docs/scenarios/08-c2-beaconing/investigation.md, docs/scenarios/03-suspicious-network-activity/investigation.md
 
 // REPLACE: incident time (T0, UTC) on the next line before running

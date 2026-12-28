@@ -5,11 +5,13 @@
 // Two event types, in time order. Strongest sign: the same AccountSid is created and then added to Administrators
 // The group is found by its SID (S-1-5-32-544), which is the same in every Windows language. Additions to other groups are not shown
 // "group not recorded" means that the row has no group SID: check it by hand, it can be any group
-// AccountName can be empty on a group row: match AccountSid to the creation row, or look the SID up
+// AccountName can be empty on a group row, or hold the group name if the row has no AccountSid: match AccountSid to the creation row, or look the SID up
 // Estate-wide hunt: set Device to "". On a domain controller the rows also cover domain accounts and the domain's built-in Administrators
 // Window: T0-7d to T0+2d. Advanced Hunting holds 30 days of native data; older needs Sentinel retention
 // Benign causes: device build and setup accounts, local admin password tools, helpdesk work, software that makes a service account
 // Cannot show: an existing account that was enabled or given a new password. The initiating process can be empty or a system process
+// Needs the audit policies "Audit User Account Management" (created accounts) and "Audit Security Group Management" (group changes).
+// Learn says to turn them on for this data, so no rows can mean that a policy is not set
 // VERIFY: ActionTypes UserAccountCreated and UserAccountAddedToLocalGroup are not on Microsoft Learn; both are in Microsoft's
 // Azure-Sentinel GitHub hunting queries. Check with
 //   DeviceEvents | where Timestamp > ago(30d) | where ActionType startswith "UserAccount" | summarize count() by ActionType
@@ -41,7 +43,8 @@ DeviceEvents
     GroupSid == AdministratorsSid, "added to local Administrators",
     "added to a local group, group not recorded")
 | project Timestamp, DeviceName, Event,
-    AccountName = iff(AccountIsGroup or (IsGroupRow and isnotempty(MemberSid) and MemberSid != AccountSid), "", AccountName),
+    AccountName = iff(AccountIsGroup or (IsGroupRow and isnotempty(MemberSid) and isnotempty(AccountSid) and MemberSid != AccountSid),
+        "", AccountName),
     AccountSid = case(IsGroupRow and isnotempty(MemberSid), MemberSid, AccountIsGroup, "", AccountSid),
     GroupName, GroupSid, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, AdditionalFields
 | order by Timestamp asc

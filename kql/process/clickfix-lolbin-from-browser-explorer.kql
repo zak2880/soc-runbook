@@ -3,12 +3,14 @@
 // MITRE: T1204.004
 // Looks for an encoded/hidden command line, with the nearest browser process that started before it
 // on the same device
-// Covers: powershell.exe, pwsh.exe, mshta.exe, cmd.exe launched as if a user pasted a fake CAPTCHA /
-//   "verify you're human" command into Win+R or a terminal
+// Covers: powershell.exe, pwsh.exe, mshta.exe, cmd.exe started by explorer.exe or a browser, as when a user pastes
+//   a fake CAPTCHA / "verify you're human" command into Win+R
 // One row per LOLBin process. BrowserMatch says whether a browser process started in the 5 minutes before it
 // A LOLBin alone from explorer.exe isn't unusual — a browser start just before it makes ClickFix more likely
 // "No browser process started" does not clear the row: a browser that was already open may start no new process,
 // so the user can have copied the command from an open page. Judge the command line first
+// Cannot show: a paste into a terminal that is already open (the parent is a shell or WindowsTerminal.exe, or no new process
+// starts); a command with none of the listed terms, such as one that uses only -e, -ec, -w h, iwr or irm; other LOLBins
 // Estate-wide hunt: set Device to "" and shorten Before and After first
 // Ref: docs/scenarios/13-clickfix/investigation.md
 
@@ -49,7 +51,7 @@ let NearestBrowser = LOLBinExec
 | summarize arg_max(BrowserTimestamp, BrowserProcess) by DeviceId, ProcessId, StartTime;
 LOLBinExec
 | join kind=leftouter NearestBrowser on DeviceId, ProcessId, StartTime
-| extend BrowserMatch = iff(isnull(BrowserTimestamp), strcat("no browser process started in the ", tostring(BrowserGap / 1m), " minutes before"),
+| extend BrowserMatch = iff(isnull(BrowserTimestamp), strcat("no browser process started in the ", tostring(toint(BrowserGap / 1m)), " minutes before"),
     strcat("browser process started ", tostring(datetime_diff("second", StartTime, BrowserTimestamp)), "s before"))
 | project Timestamp, DeviceName, AccountName, FileName, ProcessCommandLine, ProcessId,
     InitiatingProcessFileName, InitiatingProcessId, BrowserMatch, BrowserProcess, BrowserTimestamp
