@@ -12,7 +12,7 @@ The scenario playbooks still set the order of containment and response. Start wi
 |-------|-----------|
 | `T0` | UTC time of the event you are working from. Start with the earliest malicious event you know |
 | `Device` | Short device name, for example `PC01`. Check `DeviceName` in the results, as `PC01` also matches `PC010` |
-| `User` | SAM account name, for example `jsmith`. Leave `USERNAME` to include every account. Do that if the chain may run as SYSTEM or a service |
+| `User` | SAM account name, for example `jsmith`. Leave `USERNAME`, or set it to `""`, to include every account. Do that if the chain may run as SYSTEM or a service |
 | `Upn` | Mail address, in `origin.kql` and `full-timeline.kql` only. Left as `PASTE_UPN_HERE`, there are no email or click rows |
 | `Before`, `After` | The window around `T0`. Each file has its own default |
 

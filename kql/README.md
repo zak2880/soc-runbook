@@ -7,7 +7,7 @@ All queries are syntax-checked by the harness in `tests/kql-smoke/`. See [docs/r
 Replace placeholders before running:
 
 - `HOSTNAME` — the **short** device name (e.g. `PC01`). Queries match it with `DeviceName startswith "HOSTNAME"`, which is case-insensitive and also matches the FQDN that `DeviceName` stores. It also matches longer names that share the prefix (`PC01` matches `PC010`), so check `DeviceName` in the results.
-- `USERNAME` — the SAM account name (e.g. `jsmith`), not the UPN. In [attack-chain/](#attack-chain) it is optional: leave it as `USERNAME` to include every account.
+- `USERNAME` — the SAM account name (e.g. `jsmith`), not the UPN. In [attack-chain/](#attack-chain) it is optional: leave it as `USERNAME`, or set it to `""`, to include every account.
 - `PASTE_UPN_HERE` — optional, used by [attack-chain/origin.kql](attack-chain/origin.kql) and [attack-chain/full-timeline.kql](attack-chain/full-timeline.kql): the user's UPN or mail address (e.g. `jsmith@example.com`). Leave it to skip the email and click rows.
 - `Before` / `After` — in [attack-chain/](#attack-chain), how far either side of `T0` to search. Each file has its own defaults; change them as needed.
 - `PASTE_SHA1_HERE` / `PASTE_SHA256_HERE` — file hashes. SHA256 is often empty in Defender tables; paste SHA1 too.

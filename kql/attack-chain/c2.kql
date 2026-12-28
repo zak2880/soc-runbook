@@ -9,7 +9,7 @@
 // One row per image path, account, destination and port. Timestamp is the first event in the window, not the first ever.
 // Total counts events, so an attempt and its success can count twice. FilePath is the image that connected
 // Successful 0 with many events can be a blocked or dead server
-// User hides SYSTEM and service traffic: clear it if the malware runs as a service
+// User hides SYSTEM and service traffic: set it to "" if the malware runs as a service
 // KnownPerUser paths (Defender, OneDrive, Teams, per-user Chrome) are skipped by the user-writable check; this hides code injected there
 // After you check an app in the environment, add its folder to KnownPerUser to reduce noise
 // Benign causes: per-user apps and updaters, administrator scripts, package managers, certificate checks by rundll32 or msiexec
@@ -23,10 +23,10 @@
 let T0 = datetime(PASTE_TIME_UTC);
 // REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
 let Device = "HOSTNAME";
-// OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
+// OPTIONAL: SAM account name (e.g. jsmith); leave unchanged, or set to "", to include every account
 let User = "USERNAME";
 // The name is split so that a replace-all of the placeholder cannot switch the filter off
-let AllUsers = User == strcat("USER", "NAME");
+let AllUsers = isempty(User) or User == strcat("USER", "NAME");
 let Before = 1h;
 let After = 24h;
 let UserWritable = dynamic(["\\Users\\", "\\ProgramData\\", "\\Temp\\", "\\Windows\\Tasks\\", "\\PerfLogs\\", "\\$Recycle.Bin\\"]);

@@ -25,10 +25,10 @@
 let T0 = datetime(PASTE_TIME_UTC);
 // REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
 let Device = "HOSTNAME";
-// OPTIONAL: SAM account name (e.g. jsmith); leave as USERNAME to include every account
+// OPTIONAL: SAM account name (e.g. jsmith); leave unchanged, or set to "", to include every account
 let User = "USERNAME";
 // The name is split so that a replace-all of the placeholder cannot switch the filter off
-let AllUsers = User == strcat("USER", "NAME");
+let AllUsers = isempty(User) or User == strcat("USER", "NAME");
 let Before = 24h;
 let After = 24h;
 let StartupFiles = DeviceFileEvents
