@@ -68,7 +68,7 @@ let StorageServices = dynamic(["onedrive.live.com", "1drv.ms", "sharepoint.com",
 let SyncClients = dynamic(["\\Microsoft OneDrive\\", "\\Microsoft\\OneDrive\\", "\\Microsoft Office\\", "\\Dropbox\\Client\\", "\\Windows Defender"]);
 let Mail = EmailEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
-| where Upn has "@" and RecipientEmailAddress =~ Upn
+| where Upn contains "@" and RecipientEmailAddress =~ Upn
 | where DeliveryAction != "Blocked"
 | where AttachmentCount > 0 or UrlCount > 0
 | summarize arg_min(Timestamp, *) by NetworkMessageId
@@ -78,7 +78,7 @@ let Mail = EmailEvents
     CommandLine = "", FilePath = "", NetworkDestination = "", SourceTable = "EmailEvents";
 let Clicks = UrlClickEvents
 | where Timestamp between ((T0 - Before) .. (T0 + After))
-| where Upn has "@" and AccountUpn =~ Upn
+| where Upn contains "@" and AccountUpn =~ Upn
 | project Timestamp, Stage = "Origin", Activity = strcat("URL click in ", Workload, ": ", ActionType, iff(IsClickedThrough == true, ", user clicked through the warning", "")), DeviceName = "",
     AccountName = AccountUpn, ProcessName = "", ParentProcess = "",
     CommandLine = "", FilePath = "", NetworkDestination = Url, SourceTable = "UrlClickEvents";
