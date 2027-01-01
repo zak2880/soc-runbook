@@ -1,0 +1,79 @@
+// Triage — which ActionType names marked VERIFY in this library does this tenant record?
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the tables are streamed)
+// MITRE: n/a (triage)
+// Run this before you trust an empty result from a query in UsedBy. One row for each table and ActionType in the fixed list below,
+// so a name with no rows also appears. The output has no device, user, file or command data
+// "Not seen" does not prove that the name is wrong. It can mean: no such activity in the window, an audit policy that is not set,
+// a sensor or platform that does not report it, or a wrong name. ServiceInstalled, for example, needs an audit policy (Learn)
+// "Seen" proves that the name exists here. It does not prove that every device reports it, or that the AdditionalFields keys are right
+// The check looks back from now, not from an incident time, so there is no T0. Lookback 30d is all the native data in Advanced Hunting
+// Large tenant: if the query is slow or stops, set Lookback to 1d for a first look. FileRenamed, RegistryValueSet, ImageLoaded and the
+// DeviceNetworkEvents names are frequent, so one day shows them; use 30d for the rare names
+// Defender for Endpoint tables only, because a table that is missing in the tenant makes the whole query fail
+// UsedBy lists the files, under kql/, whose query filters on the name. VERIFY notes about AdditionalFields keys, LogonType or file names
+// are not checked here: see the header of each file
+// Maintenance: when you add a VERIFY line for an ActionType, or a query that uses one of these names, change the list below
+// VERIFY: every name in the list is there because a header asks for a check; Microsoft Learn has UsbDriveMounted and ServiceInstalled,
+// but the others were not found
+// Ref: docs/reference/kql-validation.md
+
+// OPTIONAL: shorten, for example to 7d or 1d
+let Lookback = 30d;
+let Expected = datatable(TableName: string, ActionType: string, UsedBy: string) [
+    "DeviceEvents", "BrowserLaunchedToOpenUrl", "attack-chain/full-timeline.kql, attack-chain/origin.kql",
+    "DeviceEvents", "DpapiAccessed", "malware/infostealer-browser-secret-decryption.kql",
+    "DeviceEvents", "OpenProcessApiCall", "identity/lsass-access-credential-dump.kql, triage/post-alert-quick-triage.kql",
+    "DeviceEvents", "ScheduledTaskCreated", "attack-chain/full-timeline.kql, attack-chain/persistence.kql, triage/post-alert-quick-triage.kql",
+    "DeviceEvents", "ServiceInstalled", "attack-chain/full-timeline.kql, attack-chain/persistence.kql, persistence/new-services-installed.kql",
+    "DeviceEvents", "SmartScreenAppWarning", "triage/post-alert-quick-triage.kql",
+    "DeviceEvents", "UsbDriveMounted", "attack-chain/exfiltration.kql, attack-chain/full-timeline.kql, attack-chain/origin.kql, exfiltration/usb-removable-media.kql, triage/post-alert-quick-triage.kql",
+    "DeviceEvents", "UserAccountCreated", "identity/new-local-accounts-created.kql",
+    "DeviceEvents", "WmiBindEventFilterToConsumer", "attack-chain/full-timeline.kql, attack-chain/persistence.kql, persistence/wmi-subscription-creation.kql",
+    "DeviceEvents", "WmiBindingCreated", "persistence/wmi-subscription-creation.kql",
+    "DeviceEvents", "WmiConsumerCreated", "persistence/wmi-subscription-creation.kql",
+    "DeviceEvents", "WmiFilterCreated", "persistence/wmi-subscription-creation.kql",
+    "DeviceFileEvents", "FileRenamed", "attack-chain/download.kql, attack-chain/execution.kql, attack-chain/exfiltration.kql, attack-chain/full-timeline.kql, attack-chain/origin.kql, attack-chain/persistence.kql, exfiltration/archive-staging.kql, exfiltration/usb-removable-media.kql, identity/browser-credential-theft.kql, identity/credential-dump-artefacts.kql, malware/loader-dll-sideloading.kql, ransomware/mass-file-renames.kql, triage/post-alert-quick-triage.kql",
+    "DeviceImageLoadEvents", "ImageLoaded", "none (malware/loader-dll-sideloading.kql names it but does not filter on it)",
+    "DeviceNetworkEvents", "ConnectionFailed", "attack-chain/c2.kql, attack-chain/exfiltration.kql, attack-chain/full-timeline.kql, malware/infostealer-browser-secret-decryption.kql, malware/loader-bare-process-callout.kql, network/beacon-after-hours.kql",
+    "DeviceNetworkEvents", "ConnectionFound", "attack-chain/c2.kql, attack-chain/exfiltration.kql, attack-chain/full-timeline.kql, exfiltration/exfil-services-and-webhooks.kql, malware/infostealer-browser-secret-decryption.kql, malware/loader-bare-process-callout.kql, network/beacon-after-hours.kql, triage/post-alert-quick-triage.kql",
+    "DeviceNetworkEvents", "DnsConnectionInspected", "network/dns-tunnelling.kql",
+    "DeviceRegistryEvents", "RegistryValueSet", "attack-chain/full-timeline.kql, attack-chain/persistence.kql, ransomware/defence-evasion-defender-disabled.kql, triage/post-alert-quick-triage.kql"
+];
+// Each table is filtered with the names from the list above, so there is only one list to change
+let EventNames = toscalar(Expected | where TableName == "DeviceEvents" | summarize make_set(ActionType));
+let FileNames = toscalar(Expected | where TableName == "DeviceFileEvents" | summarize make_set(ActionType));
+let ImageNames = toscalar(Expected | where TableName == "DeviceImageLoadEvents" | summarize make_set(ActionType));
+let NetworkNames = toscalar(Expected | where TableName == "DeviceNetworkEvents" | summarize make_set(ActionType));
+let RegistryNames = toscalar(Expected | where TableName == "DeviceRegistryEvents" | summarize make_set(ActionType));
+let Seen = union
+    (DeviceEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType in (EventNames)
+    | summarize EventCount = count(), LastSeen = max(Timestamp) by ActionType
+    | extend TableName = "DeviceEvents"),
+    (DeviceFileEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType in (FileNames)
+    | summarize EventCount = count(), LastSeen = max(Timestamp) by ActionType
+    | extend TableName = "DeviceFileEvents"),
+    (DeviceImageLoadEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType in (ImageNames)
+    | summarize EventCount = count(), LastSeen = max(Timestamp) by ActionType
+    | extend TableName = "DeviceImageLoadEvents"),
+    (DeviceNetworkEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType in (NetworkNames)
+    | summarize EventCount = count(), LastSeen = max(Timestamp) by ActionType
+    | extend TableName = "DeviceNetworkEvents"),
+    (DeviceRegistryEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType in (RegistryNames)
+    | summarize EventCount = count(), LastSeen = max(Timestamp) by ActionType
+    | extend TableName = "DeviceRegistryEvents");
+Expected
+| join kind=leftouter Seen on TableName, ActionType
+| extend EventCount = coalesce(EventCount, long(0))
+| project TableName, ActionType, EventCount, LastSeen,
+    Status = iff(EventCount > 0, "Seen", "Not seen in the window (not proof of a wrong name)"), UsedBy
+| order by EventCount asc, TableName asc, ActionType asc

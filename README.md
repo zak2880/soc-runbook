@@ -58,7 +58,7 @@ Full index with MITRE mappings in [kql/README.md](kql/README.md).
 | [kql/exfiltration/](kql/exfiltration/) | Archive staging, upload tools, file-drop and webhook services, firewall volume, USB, mailbox forwarding rules |
 | [kql/attack-chain/](kql/attack-chain/) | Origin, download, execution, persistence, C2, exfiltration and a full timeline for one device and user |
 | [kql/malware/](kql/malware/) | Infostealer decryption, DLL sideloading, injected system processes, RMM hands-on activity, recon, service stops and remote-execution fan-out |
-| [kql/triage/](kql/triage/) | Post-alert quick check on one device (TI file / network match) |
+| [kql/triage/](kql/triage/) | Post-alert quick check on one device (TI file / network match), and a check of unverified `ActionType` names |
 
 ---
 

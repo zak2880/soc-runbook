@@ -1,13 +1,31 @@
 // Identity — new local user accounts created on a device
+// Runs in: Defender XDR Advanced Hunting (also works in Sentinel when the table is streamed)
 // MITRE: T1136.001
 // Malware may create backdoor local admin accounts to maintain access after cleanup
-// Also check for accounts added to the local Administrators group
+// This query does NOT check the local Administrators group: Microsoft Learn does not name an ActionType for a change to a local group.
+// For each account here, and for accounts that existed before, check the members of Administrators on the device itself
+// (net localgroup Administrators; the group name differs by Windows language). AccountSid identifies the account if the name is reused
+// Estate-wide hunt: set Device to "". On a domain controller the rows can also be domain accounts
+// Window: T0-7d to T0+2d. Advanced Hunting holds 30 days of native data; older needs Sentinel retention
+// Benign causes: device build and setup accounts, local admin password tools, helpdesk work, software that makes a service account
+// Cannot show: group membership; an existing account that was enabled or given a new password. The initiating process can be empty or a
+// system process, so it may not show who made the account
+// Needs the audit policy "Audit User Account Management". Learn says to turn it on for account events, so no rows can mean it is not set
+// VERIFY: ActionType UserAccountCreated is not on Microsoft Learn. It is used in a hunting query in the Azure-Sentinel GitHub repository
+// that names no author, which is not product documentation. Check with
+//   DeviceEvents | where Timestamp > ago(30d) | where ActionType startswith "UserAccount" | summarize count() by ActionType
 // Ref: docs/scenarios/06-credential-compromise/investigation.md
 
-// New accounts created
+// REPLACE: incident time (T0, UTC) on the next line before running
+let T0 = datetime(PASTE_TIME_UTC);
+// REPLACE: short device name (e.g. PC01); startswith matches the FQDN, case-insensitive. Set to "" for every device
+let Device = "HOSTNAME";
+let Before = 7d;
+let After = 2d;
 DeviceEvents
-| where DeviceName == "HOSTNAME"
+| where Timestamp between ((T0 - Before) .. (T0 + After))
+| where DeviceName startswith Device
 | where ActionType == "UserAccountCreated"
-| where TimeGenerated > ago(7d)
-| project TimeGenerated, AccountName, InitiatingProcessFileName,
+| project Timestamp, DeviceName, AccountName, AccountSid, InitiatingProcessAccountName, InitiatingProcessFileName,
     InitiatingProcessCommandLine
+| order by Timestamp asc

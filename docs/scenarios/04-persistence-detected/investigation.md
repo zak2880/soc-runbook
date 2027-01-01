@@ -128,7 +128,7 @@ A WMI event subscription runs a command when an event fires (the clock, a user l
 
 ## Other mechanisms
 
-The five above are not the full set. MITRE ATT&CK also lists, among others: Image File Execution Options Injection, Component Object Model Hijacking, BITS Jobs, Logon Script (Windows) and Local Account creation. This guide has no queries for the first four. The package's Autoruns folder and Live Response `persistence` cover more locations than the queries; read them for every device. New local accounts: [new-local-accounts-created.kql](../../../kql/identity/new-local-accounts-created.kql) (it matches `DeviceName` exactly and looks back 7 days from now; see step 12 of the [credential compromise playbook](../06-credential-compromise/playbook.md)).
+The five above are not the full set. MITRE ATT&CK also lists, among others: Image File Execution Options Injection, Component Object Model Hijacking, BITS Jobs, Logon Script (Windows) and Local Account creation. This guide has no queries for the first four. The package's Autoruns folder and Live Response `persistence` cover more locations than the queries; read them for every device. New local accounts: [new-local-accounts-created.kql](../../../kql/identity/new-local-accounts-created.kql) (T0 − 7 days to T0 + 2 days; see step 12 of the [credential compromise playbook](../06-credential-compromise/playbook.md)).
 
 ---
 
@@ -242,8 +242,9 @@ DeviceEvents
 // Does not appear in normal startup tools — requires specific hunting
 // Replace HOSTNAME with the short device name (e.g. PC01); startswith matches the FQDN, case-insensitive
 // Window: T0-14d to T0+2d. Advanced Hunting holds 30 days of native data; older needs Sentinel retention
-// VERIFY: these ActionType names are not on Microsoft Learn; community queries use
-// WmiBindEventFilterToConsumer. Check what the tenant emits before relying on an empty result:
+// VERIFY: these ActionType names are not on Microsoft Learn. WmiBindEventFilterToConsumer is in Microsoft's Azure-Sentinel
+// GitHub hunting queries. No reliable source was found for WmiBindingCreated, WmiFilterCreated and WmiConsumerCreated, and none
+// shows that they are wrong, so they stay. Check what the tenant emits before relying on an empty result:
 // DeviceEvents | where Timestamp > ago(30d) | where ActionType startswith "Wmi" | distinct ActionType
 // Ref: docs/scenarios/04-persistence-detected/investigation.md
 
@@ -252,6 +253,7 @@ let T0 = datetime(PASTE_TIME_UTC);
 DeviceEvents
 | where DeviceName startswith "HOSTNAME"
 | where ActionType in (
+    "WmiBindEventFilterToConsumer",
     "WmiBindingCreated",
     "WmiFilterCreated",
     "WmiConsumerCreated")
